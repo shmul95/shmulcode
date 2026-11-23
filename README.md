@@ -65,11 +65,21 @@ Rules the wrapper enforces:
 Default location: `${XDG_CONFIG_HOME:-$HOME/.config}/<instance>/env`.
 Override with `SHMULCODE_ENV_FILE=/path/to/env`.
 
+### GSD token gate
+
+GSD workflows spawn one subagent per plan per wave, and on these launchers every
+token bills the provider API key. If `./.planning/STATE.md` has a status other
+than idle/complete, the launcher lists that cost, prompts `[y/N]`, and exits `78`
+unless you answer `y`. The prompt reads `/dev/tty`, so stdin still reaches Claude.
+With no terminal it refuses by default. Bypass with `SHMULCODE_GSD_ALLOW=1`.
+
+The subscription `claude` command is not affected — it does not spend API tokens.
+
 ### Exit codes
 
 | Code | Meaning |
 |------|---------|
-| `78` | wrapper-layer configuration failure (missing/unreadable env file, bad syntax, missing variables) |
+| `78` | wrapper-layer configuration failure (missing/unreadable env file, bad syntax, missing variables) or declined/unconfirmable GSD token gate |
 | `64` | `shmulcode` usage error (unknown command/instance) |
 | `73` | `shmulcode init` could not create the file (already exists, or the path/mode could not be set) |
 | anything else | Claude Code's own exit code, passed through unchanged |
