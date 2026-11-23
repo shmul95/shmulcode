@@ -148,49 +148,6 @@ pkgs.writeShellApplication {
       echo "${name}: warning: both ANTHROPIC_AUTH_TOKEN and ANTHROPIC_API_KEY set; auth may not work as expected" >&2
     fi
 
-    # ---- 9b. GSD token gate ----
-    # GSD workflows fan out subagents, and each one bills the provider key this
-    # launcher exports. When the shell sits in a GSD project whose STATE.md is
-    # mid-pipeline, require an explicit yes before spending API tokens. The
-    # subscription `claude` command does not spend these tokens.
-    if [ -f .planning/STATE.md ]; then
-      gsd_status=""
-      while IFS= read -r __line || [ -n "$__line" ]; do
-        case "$__line" in
-          status:*) gsd_status="''${__line#status:}"; break ;;
-        esac
-      done < .planning/STATE.md
-      # Trim leading/trailing spaces and a CR left by a CRLF STATE.md.
-      gsd_status="''${gsd_status#"''${gsd_status%%[![:space:]]*}"}"
-      gsd_status="''${gsd_status%"''${gsd_status##*[![:space:]]}"}"
-      gsd_status="''${gsd_status%$'\r'}"
-      case "$gsd_status" in
-        ""|idle|complete|completed|milestone_complete|archived|done) : ;;
-        *)
-          if [ -n "''${SHMULCODE_GSD_ALLOW:-}" ]; then
-            echo "${name}: GSD project active (status: $gsd_status); SHMULCODE_GSD_ALLOW set, spending API tokens" >&2
-          else
-            echo "${name}: GSD project active (status: $gsd_status) in $PWD" >&2
-            echo "${name}: GSD pipelines spawn many subagents; every token bills this provider's API key." >&2
-            echo "${name}: 'claude' (your subscription) does not." >&2
-            gsd_answer=""
-            # Ask on the controlling terminal so piped stdin still reaches claude.
-            if { : < /dev/tty; } 2>/dev/null; then
-              printf '%s' "${name}: run GSD with API tokens anyway? [y/N] " >&2
-              IFS= read -r gsd_answer < /dev/tty || gsd_answer=""
-            fi
-            case "$gsd_answer" in
-              y|Y|yes|YES) echo "${name}: proceeding with API tokens" >&2 ;;
-              *)
-                echo "${name}: aborted — use 'claude' for subscription-billed GSD work (or set SHMULCODE_GSD_ALLOW=1)" >&2
-                exit 78
-                ;;
-            esac
-          fi
-          ;;
-      esac
-    fi
-
     # ---- 10. exec must be the final statement ----
     exec ${commandExe} ${lib.escapeShellArgs extraArgs} "$@"
   '';
