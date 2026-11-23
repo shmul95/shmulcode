@@ -148,6 +148,32 @@ pkgs.writeShellApplication {
       echo "${name}: warning: both ANTHROPIC_AUTH_TOKEN and ANTHROPIC_API_KEY set; auth may not work as expected" >&2
     fi
 
+    # ---- 9b. GSD pipeline guard (non-blocking) ----
+    # GSD workflows fan out subagents, and each one bills the provider key this
+    # launcher exports. When the shell sits in a GSD project whose STATE.md is
+    # mid-pipeline, say so before Claude starts — the subscription `claude`
+    # command does not spend these tokens.
+    if [ -f .planning/STATE.md ]; then
+      gsd_status=""
+      while IFS= read -r __line || [ -n "$__line" ]; do
+        case "$__line" in
+          status:*) gsd_status="''${__line#status:}"; break ;;
+        esac
+      done < .planning/STATE.md
+      # Trim leading/trailing spaces and a CR left by a CRLF STATE.md.
+      gsd_status="''${gsd_status#"''${gsd_status%%[![:space:]]*}"}"
+      gsd_status="''${gsd_status%"''${gsd_status##*[![:space:]]}"}"
+      gsd_status="''${gsd_status%$'\r'}"
+      case "$gsd_status" in
+        ""|idle|complete|completed|milestone_complete|archived|done) : ;;
+        *)
+          echo "${name}: warning: GSD project in $PWD (STATE.md status: $gsd_status)" >&2
+          echo "${name}: warning: GSD pipelines spawn many subagents; every token bills this provider's API key" >&2
+          echo "${name}: warning: use 'claude' (your subscription) for GSD pipeline runs, not API tokens" >&2
+          ;;
+      esac
+    fi
+
     # ---- 10. exec must be the final statement ----
     exec ${commandExe} ${lib.escapeShellArgs extraArgs} "$@"
   '';
