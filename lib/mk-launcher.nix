@@ -90,6 +90,10 @@ pkgs.writeShellApplication {
     unset __v
 
     # ---- 5. non-secret defaults BEFORE the file so the file wins ----
+    # Wrapped launchers only talk to the provider gateway in the env file, so
+    # Claude Code's server-assisted auto mode is not usable; disable it. The
+    # env file (or extraEnv) can still override this by exporting it again.
+    export CLAUDE_CODE_AUTO_MODE_SERVER=0
     ${extraEnvLines}
 
     # ---- 6. preflight: BOM, CRLF, syntax ----
