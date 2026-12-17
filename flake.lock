@@ -18,6 +18,33 @@
         "type": "github"
       }
     },
+    "gsd": {
+      "inputs": {
+        "flake-parts": [
+          "flake-parts"
+        ],
+        "home-manager": [
+          "home-manager"
+        ],
+        "import-tree": "import-tree",
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797415281,
+        "narHash": "sha256-AOe+nY/hOnwhHi1kV+kpsMScxAM5ZG18q7UK4NrT+VY=",
+        "owner": "shmul95",
+        "repo": "get-shmul-done",
+        "rev": "13133ceb5d8470a88b346b1d43573673c2beb2d0",
+        "type": "github"
+      },
+      "original": {
+        "owner": "shmul95",
+        "repo": "get-shmul-done",
+        "type": "github"
+      }
+    },
     "home-manager": {
       "inputs": {
         "nixpkgs": [
@@ -40,6 +67,21 @@
     },
     "import-tree": {
       "locked": {
+        "lastModified": 1773693634,
+        "narHash": "sha256-BtZ2dtkBdSUnFPPFc+n0kcMbgaTxzFNPv2iaO326Ffg=",
+        "owner": "vic",
+        "repo": "import-tree",
+        "rev": "c41e7d58045f9057880b0d85e1152d6a4430dbf1",
+        "type": "github"
+      },
+      "original": {
+        "owner": "vic",
+        "repo": "import-tree",
+        "type": "github"
+      }
+    },
+    "import-tree_2": {
+      "locked": {
         "lastModified": 1788467110,
         "narHash": "sha256-ljEMTXP/rH0tOvDzc9gzwww6KcHRPRnEHzd9lK48V7s=",
         "owner": "vic",
@@ -49,6 +91,21 @@
       },
       "original": {
         "owner": "vic",
+        "repo": "import-tree",
+        "type": "github"
+      }
+    },
+    "import-tree_3": {
+      "locked": {
+        "lastModified": 1788467110,
+        "narHash": "sha256-ljEMTXP/rH0tOvDzc9gzwww6KcHRPRnEHzd9lK48V7s=",
+        "owner": "denful",
+        "repo": "import-tree",
+        "rev": "eb1b52eaecc57f7c136d07ae8a93e724dfecac46",
+        "type": "github"
+      },
+      "original": {
+        "owner": "denful",
         "repo": "import-tree",
         "type": "github"
       }
@@ -84,12 +141,41 @@
         "type": "github"
       }
     },
+    "rea": {
+      "inputs": {
+        "flake-parts": [
+          "flake-parts"
+        ],
+        "home-manager": [
+          "home-manager"
+        ],
+        "import-tree": "import-tree_3",
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797440327,
+        "narHash": "sha256-kFcqXDdGjUN5vhLzKUlsNC3gR9AIw9so46UzlRZKbRU=",
+        "owner": "shmul95",
+        "repo": "rea-pack",
+        "rev": "ecd1d96468b20b44e658d722225c0955a26c67fc",
+        "type": "github"
+      },
+      "original": {
+        "owner": "shmul95",
+        "repo": "rea-pack",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "flake-parts": "flake-parts",
+        "gsd": "gsd",
         "home-manager": "home-manager",
-        "import-tree": "import-tree",
-        "nixpkgs": "nixpkgs"
+        "import-tree": "import-tree_2",
+        "nixpkgs": "nixpkgs",
+        "rea": "rea"
       }
     }
   },
