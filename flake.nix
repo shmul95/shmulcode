@@ -13,6 +13,23 @@
       url = "github:nix-community/home-manager";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    # Pack composition (Phase 10). The packs follow shmulcode's nixpkgs (shmulcode
+    # keeps its own pin, so claude-code is unchanged and one nixpkgs serves the
+    # whole chain). import-tree is NOT followed: gsd and rea use different,
+    # API-incompatible import-tree flakes.
+    gsd = {
+      url = "github:shmul95/get-shmul-done";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.home-manager.follows = "home-manager";
+      inputs.flake-parts.follows = "flake-parts";
+    };
+    rea = {
+      url = "github:shmul95/rea-pack";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.home-manager.follows = "home-manager";
+      inputs.flake-parts.follows = "flake-parts";
+    };
   };
 
   outputs = inputs:
