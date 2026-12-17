@@ -21,6 +21,11 @@
     description = "deepcode — Claude Code via DeepSeek's Anthropic-compatible endpoint";
   };
 
+  zcode = {
+    name = "zcode";
+    description = "zcode — Claude Code via Z.ai/Zhipu GLM's Anthropic-compatible endpoint";
+  };
+
   grokcode = {
     name = "grokcode";
     description = "grokcode — Claude Code via Grok/xAI's Anthropic-compatible endpoint";

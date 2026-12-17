@@ -253,14 +253,14 @@
         goodPackages = hmPackageNames hmGood;
         zeroHasNoLaunchers = !(builtins.any
           (n: builtins.elem n (hmPackageNames hmZero))
-          [ "mimocode" "deepcode" "grokcode" "grok" ]);
+          [ "mimocode" "deepcode" "grokcode" "zcode" "grok" ]);
         # HMOD-07 (the "built-ins are available" half): a config that enables
         # nothing must still SEE the three built-in instances as declared
         # options. Without this, an empty `instances` default would pass
         # zeroHasNoLaunchers vacuously.
         builtinsAreDeclared =
           builtins.attrNames hmZero.config.programs.shmulcode.instances
-            == [ "deepcode" "grokcode" "mimocode" ];
+            == [ "deepcode" "grokcode" "mimocode" "zcode" ];
         disabledOnlyHasNoLaunchers = !(builtins.elem "deepcode" (hmPackageNames hmDisabledOnly));
         storeFails = !(hmTry hmStore.activationPackage.drvPath);
         storeInfixFails = !(hmTry hmStoreInfix.activationPackage.drvPath);
@@ -293,7 +293,7 @@
             expectedPackages = builtins.sort builtins.lessThan (names ++ [ "default" "shmulcode" ]);
           in
           builtins.seq ps.config.packages.default.drvPath (
-            assert builtins.all (n: builtins.elem n names) [ "mimocode" "deepcode" "grokcode" ];
+            assert builtins.all (n: builtins.elem n names) [ "mimocode" "deepcode" "grokcode" "zcode" ];
             assert builtins.attrNames ps.config.packages == expectedPackages;
             assert builtins.attrNames ps.config.apps == names;
             assert builtins.all (n: ps.config.packages.${n}.meta.mainProgram == n) names;

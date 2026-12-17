@@ -43,7 +43,9 @@ assert lib.assertMsg (envFile == null || (builtins.isString envFile && envFile !
   "mkLauncher: envFile must be null or a non-empty path string (an empty string would silently fall back to the XDG/HOME path)";
 pkgs.writeShellApplication {
   inherit name;
-  runtimeInputs = [ pkgs.coreutils ];          # stat only; bash is the interpreter
+  # node on PATH so Claude Code hooks and GSD's own installer (bare `node`)
+  # resolve inside the session; coreutils provides stat.
+  runtimeInputs = [ pkgs.coreutils pkgs.nodejs ];
   meta = { inherit description; mainProgram = name; };
   text = ''
     # ---- 0. never trace (CR-02) ----

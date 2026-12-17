@@ -168,7 +168,7 @@ in
       # from this attrset. Never rely on this merging with user definitions.
       default = lib.mapAttrs (_: _: { enable = false; }) instanceData;
       description = ''
-        Per-instance launchers. Built-in names (mimocode, deepcode, grokcode)
+        Per-instance launchers. Built-in names (mimocode, deepcode, grokcode, zcode)
         are discoverable defaults with `enable = false`; enabling is explicit.
         Defining one instance replaces this default attrset, so the per-instance
         submodule defaults (command, requiredVars, package) fill the rest.
