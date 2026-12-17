@@ -14,8 +14,9 @@
 { nixpkgs
 , supportedSystems ? [ "x86_64-linux" "aarch64-linux" ]
 , shmulcodePackages ? { }   # system -> packages attrset (for the admin command)
+, packModules ? [ ]       # pack HM modules the flake composes (gsd, rea); empty keeps standalone/checks factories working
 }:
-{ config, lib, pkgs, ... }:
+{ config, lib, options, pkgs, ... }:
 let
   mkLauncher = import ./mk-launcher.nix;
   resolver = import ./resolve-env-file.nix { inherit lib; };
@@ -67,13 +68,20 @@ let
         envFile = i.envFile;
         requiredVars = i.requiredVars;
         extraEnv = i.extraEnv;
-        extraArgs = i.extraArgs;
+        # REA pack contract: pass its MCP config via --mcp-config WITHOUT
+        # --strict-mcp-config. `config.programs ? rea` guards the checks factory
+        # (packModules = [ ]) where programs.rea does not exist.
+        extraArgs = i.extraArgs
+          ++ lib.optionals (cfg.rea.mcpConfig && (options.programs ? rea) && config.programs.rea.enable)
+            [ "--mcp-config" "${config.programs.rea.mcpConfigFile}" ];
         claudePackage = i.package;
         description = "${i.command} — Claude Code via an env file (shmulcode)";
       })
     enabled;
 in
 {
+  imports = packModules ++ [ ./hm-packs.nix ];
+
   options.programs.shmulcode = {
     enable = lib.mkOption {
       type = lib.types.bool;

@@ -17,6 +17,12 @@ let
     # It is the flake-built command: it sees built-ins and runtime-resolved
     # paths, not a consumer's build-time baked paths (use SHMULCODE_DEBUG).
     shmulcodePackages = inputs.self.packages;
+    # Pack HM modules from the flake's gsd and rea inputs; enabled through
+    # programs.shmulcode.{gsd,rea}.enable.
+    packModules = [
+      inputs.gsd.homeManagerModules.default
+      inputs.rea.homeManagerModules.default
+    ];
   };
 in
 {
