@@ -227,3 +227,19 @@ Do not make direct repo edits outside a GSD workflow unless the user explicitly 
 > Profile not yet configured. Run `/gsd-profile-user` to generate your developer profile.
 > This section is managed by `generate-claude-profile` -- do not edit manually.
 <!-- GSD:profile-end -->
+
+## Pack composition
+
+Files: `lib/hm-packs.nix` (options + mkDefault wiring), `packModules` argument of
+`lib/hm-module.nix` (the flake passes the pack modules; empty for standalone
+factories), `modules/checks-packs.nix` (`pack-composition` check),
+`modules/probe-home.nix` (`pack-probe-home-{on,off}` packages), `tests/`
+(`composer-stub.nix`, `pack-probe.sh`).
+
+Invariants:
+- shmulcode never enables or configures `programs.agentConfig`; the host or spine does.
+- `lib/mk-launcher.nix` is not the place for pack logic: packs reach launchers via `extraArgs` only.
+- Never pass `--strict-mcp-config`.
+- `import-tree` of the packs is not followed; shmulcode keeps its own nixpkgs pin (claude-code).
+
+Gotcha: flakes only see git-tracked files. `git add` new files before `nix build`/`nix eval`.

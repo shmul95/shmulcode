@@ -105,6 +105,55 @@ Diagnostics never print values — only variable *names* and which ones are set.
   `requiredVars`, `package`.
 - `envFile = null` keeps runtime resolution (`SHMULCODE_ENV_FILE` → XDG/HOME).
 
+## Pack composition (GSD and REA)
+
+shmulcode can switch on the GSD and REA Home Manager packs from the same module.
+Prerequisite: the host (or spine) provides the `programs.agentConfig` settings
+composer and sets `programs.agentConfig.enable = true`. shmulcode never enables
+or configures it; the GSD pack asserts clearly when it is missing.
+
+```nix
+{
+  programs.shmulcode.gsd.enable = true;
+  programs.shmulcode.rea.enable = true;
+}
+```
+
+| Option | Default | Effect |
+|---|---|---|
+| `programs.shmulcode.gsd.enable` | `false` | `programs.gsd.enable` (skills, hooks, settings fragment) |
+| `programs.shmulcode.rea.enable` | `false` | `programs.rea.enable` (REA MCP server, skills) |
+| `programs.shmulcode.rea.ghidra.enable` | `false` | `programs.rea.ghidra.enable` |
+| `programs.shmulcode.rea.android.enable` | `false` | `programs.rea.android.enable` (JADX) |
+| `programs.shmulcode.rea.mcpConfig` | `true` | pass REA's config to every enabled launcher via `--mcp-config` |
+
+- Semantics: the values are set with `lib.mkDefault`, so a host can force
+  `programs.gsd.enable` / `programs.rea.enable` directly. They are gated by the
+  master `programs.shmulcode.enable` and independent of `instances` (either can
+  be on without the other).
+- `--mcp-config` plumbing: when `rea.enable` and `rea.mcpConfig` are both true,
+  `programs.rea.mcpConfigFile` is appended to each launcher's `extraArgs`.
+  `--strict-mcp-config` is never passed, so other MCP servers (for example
+  shmulsidian) keep working next to rea.
+- Ghidra caveat: REA 7.1.0 really admits Ghidra >= 12.2; a lower version only
+  produces a warning.
+- Inputs and lock chain: `gsd` (`get-shmul-done`) and `rea` (`rea-pack`) follow
+  shmulcode's `nixpkgs`, `home-manager` and `flake-parts`. Their `import-tree`
+  input is intentionally not followed (gsd and rea use different, API-incompatible
+  import-tree flakes). spine follows these inputs in turn, so `nix flake update gsd` there
+  updates both lock levels.
+- Tests: `checks.<system>.pack-composition` (pure evaluation: defaults, on/off
+  flip, independence from instances, plumbing, missing-composer assertion) and
+  `tests/pack-probe.sh [on|off]`, a real `claude` session in a temp HOME built
+  from the composed home (`packages.<system>.pack-probe-home-{on,off}`). It checks
+  the GSD skills, the connected `rea` server with its `mcp__rea__*` tools and the
+  settings file in one init event. `PROBE_CONTROL=1` runs the ON assertions against
+  the OFF home and must fail.
+- Limits of the probe: the settings file is rendered by a stub composer, not
+  spine's real composer/installer (that leg is covered by spine's
+  `shmulcode-compose` check), and it exercises the claude launcher only, not
+  mimocode/deepcode specifically.
+
 ## No `allowUnfree` needed
 
 `claude-code` is unfree. The flake instantiates its own nixpkgs with a **scoped**
