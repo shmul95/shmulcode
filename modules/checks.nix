@@ -290,7 +290,7 @@
         packages-surface =
           let
             names = builtins.attrNames instances;          # already sorted
-            expectedPackages = builtins.sort builtins.lessThan (names ++ [ "default" "shmulcode" ]);
+            expectedPackages = builtins.sort builtins.lessThan (names ++ [ "default" "shmulcode" "pack-probe-home-on" "pack-probe-home-off" ]);
           in
           builtins.seq ps.config.packages.default.drvPath (
             assert builtins.all (n: builtins.elem n names) [ "mimocode" "deepcode" "grokcode" ];
