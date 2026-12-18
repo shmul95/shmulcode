@@ -109,6 +109,30 @@
       bareGsd = mkBare { programs.gsd.enable = true; };
       bareRea = mkBare { programs.rea.enable = true; };
 
+      # ---- shmulsidian pack configs (T8) -------------------------------------
+      smOn = { programs.shmulcode.shmulsidian.enable = true; };
+      smOnHome = mkHome [ smOn probeInst ];
+      smNoMcp = mkHome [ smOn { programs.shmulcode.shmulsidian.mcpConfig = false; } probeInst ];
+      smForced = mkHome [ smOn { programs.shmulsidian.enable = lib.mkForce false; } probeInst ];
+      smMasterOff = mkHome [ smOn { programs.shmulcode.enable = false; } probeInst ];
+      smOrder = mkHome [ smOn { programs.shmulcode.instances.probe.extraArgs = [ "--x" ]; } probeInst ];
+      smBoth = mkHome [ smOn { programs.shmulcode.rea.enable = true; } probeInst ];
+      smNoPackMcp = mkHome [ smOn { programs.shmulsidian.mcpPackage = lib.mkForce null; } probeInst ];
+      # standalone factory: the checks.nix shape, packModules = [ ]
+      standalone = inputs.home-manager.lib.homeManagerConfiguration {
+        inherit pkgs;
+        modules = [
+          ../tests/composer-stub.nix
+          (import ../lib/hm-module.nix { inherit (inputs) nixpkgs; packModules = [ ]; })
+          hmBase
+          smOn
+          probeInst
+        ];
+      };
+      smPath = c: builtins.unsafeDiscardStringContext (toString c.config.programs.shmulsidian.mcpConfigFile);
+      reaPath = c: builtins.unsafeDiscardStringContext (toString c.config.programs.rea.mcpConfigFile);
+      smFlagWithPath = c: let t = launcherText c; in lib.hasInfix "--mcp-config" t && lib.hasInfix (smPath c) t;
+
       sorted = lib.sort (a: b: a < b);
       skillKeys = map (n: ".claude/skills/${n}") manifest.skills;
       has = c: k: builtins.hasAttr k c.config.home.file;
@@ -176,6 +200,32 @@
         { name = "T7 android passthrough"; ok = reaGhidra.config.programs.rea.android.enable; }
         { name = "T7 ghidra package drvPath evaluates (not built)"; ok = lib.hasSuffix ".drv" (toString reaGhidra.config.programs.rea.ghidra.package.drvPath); }
         { name = "T7 default: ghidra off"; ok = !on.config.programs.rea.ghidra.enable; }
+
+        # ---- Test 8: shmulsidian pack ------------------------------------
+        { name = "T8 on: programs.shmulsidian.enable"; ok = smOnHome.config.programs.shmulsidian.enable; }
+        { name = "T8 on: --mcp-config <mcpConfigFile>"; ok = smFlagWithPath smOnHome; }
+        { name = "T8 on: no strict-mcp-config"; ok = !(lib.hasInfix "strict-mcp-config" (launcherText smOnHome)); }
+        { name = "T8 off (control): pack disabled"; ok = !baseInst.config.programs.shmulsidian.enable; }
+        { name = "T8 off (control): no --mcp-config"; ok = !(lib.hasInfix "--mcp-config" (launcherText baseInst)); }
+        { name = "T8 mcpConfig=false: pack still enabled (control)"; ok = smNoMcp.config.programs.shmulsidian.enable; }
+        { name = "T8 mcpConfig=false: no --mcp-config"; ok = !(lib.hasInfix "--mcp-config" (launcherText smNoMcp)); }
+        { name = "T8 order: instance extraArgs before the flag"; ok =
+            let parts = lib.splitString "--mcp-config" (launcherText smOrder);
+            in builtins.length parts == 2 && lib.hasInfix "--x" (builtins.head parts); }
+        { name = "T8 both packs: rea flag then shmulsidian flag"; ok =
+            let t = launcherText smBoth;
+                n = lib.length (lib.splitString "--mcp-config" t) - 1;
+                beforeSm = builtins.head (lib.splitString (smPath smBoth) t);
+            in n == 2 && lib.hasInfix (reaPath smBoth) beforeSm; }
+        { name = "T8 mkForce false wins over the bridge"; ok = !smForced.config.programs.shmulsidian.enable; }
+        { name = "T8 mkForce false: no flag"; ok = !(lib.hasInfix "--mcp-config" (launcherText smForced)); }
+        { name = "T8 master off: pack disabled"; ok = !smMasterOff.config.programs.shmulsidian.enable; }
+        { name = "T8 master off: no launcher flag"; ok = !(lib.hasInfix "--mcp-config" (launcherText smMasterOff)); }
+        { name = "T8 standalone factory evaluates with the option set"; ok = (builtins.tryEval (standalone.config.home-files.drvPath)).success; }
+        { name = "T8 standalone factory: no flag"; ok = !(lib.hasInfix "--mcp-config" (launcherText standalone)); }
+        { name = "T8 mcpPackage null (aarch64 shape): evaluates"; ok = (builtins.tryEval smNoPackMcp.config.home-files.drvPath).success; }
+        { name = "T8 mcpPackage null: mcpConfigFile null"; ok = smNoPackMcp.config.programs.shmulsidian.mcpConfigFile == null; }
+        { name = "T8 mcpPackage null: no flag"; ok = !(lib.hasInfix "--mcp-config" (launcherText smNoPackMcp)); }
       ];
 
       failures = map (t: t.name) (builtins.filter (t: !t.ok) tests);

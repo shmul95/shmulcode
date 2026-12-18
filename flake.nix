@@ -30,6 +30,12 @@
       inputs.home-manager.follows = "home-manager";
       inputs.flake-parts.follows = "flake-parts";
     };
+    # shmulsidian pack (Phase 14): vault MCP + scripts. Only nixpkgs to follow;
+    # its module is imported through packModules like gsd and rea.
+    shmulsidian-pack = {
+      url = "github:shmul95/shmulsidian-pack";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs = inputs:
