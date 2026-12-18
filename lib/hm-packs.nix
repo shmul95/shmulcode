@@ -75,7 +75,9 @@ in
       programs.rea.android.enable = lib.mkDefault cfg.rea.android.enable;
     })
     (lib.optionalAttrs (options.programs ? shmulsidian) {
-      programs.shmulsidian.enable = lib.mkDefault (cfg.enable && cfg.shmulsidian.enable);
+      # mkIf, not an unconditional value: another bridge (hermes-shmulsidian) may also reach
+      # programs.shmulsidian.enable, and two mkDefault values (true vs false) would conflict.
+      programs.shmulsidian.enable = lib.mkIf (cfg.enable && cfg.shmulsidian.enable) (lib.mkDefault true);
     })
   ];
 }
