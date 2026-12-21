@@ -32,11 +32,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797830338,
-        "narHash": "sha256-n2awgjL6BIonkQJfEMUJRRrAanENjvYDmuyh4rJEJAU=",
+        "lastModified": 1797830728,
+        "narHash": "sha256-namcTA5+eOzjgslvAXQo5O4NMmRq4Z34zl88BpZzTzU=",
         "owner": "shmul95",
         "repo": "get-shmul-done",
-        "rev": "757928fbd0859674355db3e403ccf9477d6edcc9",
+        "rev": "3ca4d3ff446be5712c517c38e7930b258e883483",
         "type": "github"
       },
       "original": {
