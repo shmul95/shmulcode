@@ -3,9 +3,11 @@
 # relative path instead. Adding a provider here is the whole change (INST-04).
 #
 # Built-ins carry no envFile and no extraEnv: envFile must stay null so the
-# Phase 2 runtime resolution order applies (SHMULCODE_ENV_FILE > XDG/HOME), and
-# provider base URLs / model aliases (DeepSeek's deepseek-flash, xAI model ids)
-# belong in each user's env file, never in the flake (DIST-01, Core Value).
+# Phase 2 runtime resolution order applies (SHMULCODE_ENV_FILE > XDG/HOME).
+# Provider facts are public and live in providers/<name>.nix, one file each,
+# for the Home Manager module (DIST-01 revised: URLs and model ids are not
+# secrets). THESE built-ins, used by `nix run` and the admin command, still
+# carry no envFile / extraEnv, so runtime env-file resolution stays the contract.
 #
 # requiredVars is omitted on purpose: mkLauncher's default already requires
 # ANTHROPIC_BASE_URL plus exactly one of ANTHROPIC_AUTH_TOKEN / ANTHROPIC_API_KEY,

@@ -106,6 +106,58 @@ Diagnostics never print values — only variable *names* and which ones are set.
   host's GSD API token gate does not prompt per subagent).
 - `envFile = null` keeps runtime resolution (`SHMULCODE_ENV_FILE` → XDG/HOME).
 
+## Providers, key files and the model selector
+
+Public provider facts live in `providers/<name>.nix`, one file per provider
+(see `providers/README.md`): base URL, which variable carries the key, model
+selector defaults, extra settings.json keys and an optional usage source.
+Adding a provider is adding a file. The Home Manager module reads them, so a
+host only supplies the secret path:
+
+```nix
+programs.shmulcode = {
+  instances.zcode.enable = true;
+  instances.zcode.keyFile = config.age.secrets."zcode-key".path;   # only the key
+  instances.deepcode = { enable = true; keyFile = config.age.secrets."deepcode-key".path; };
+
+  # Shared selector/settings for every launcher (Claude Code settings.json keys):
+  common.models.subagent = "haiku";
+  common.settings = {
+    availableModels = [ "sonnet" "haiku" ];
+    outputStyle = "Explanatory";
+  };
+};
+```
+
+- `keyFile` holds only the key (a raw key, or one `[export ]VAR=key` line). It is
+  read at runtime and exported as the provider's key variable. With no
+  `envFile` there is no env-file stage: everything else is declarative.
+  `envFile` still works and, if set, wins (migration path).
+- **Model selector**, per slot (`default`, `opus`, `sonnet`, `haiku`, `subagent`):
+  instance > provider > `common.models`. `default` becomes settings.json
+  `model`; the aliases become `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL`;
+  `subagent` becomes `CLAUDE_CODE_SUBAGENT_MODEL`.
+- **settings.json**: `common.settings` < provider < `instances.<n>.settings`,
+  merged and passed with `--settings`. It lands in the world-readable store, so
+  `settings.env` may not carry credentials (asserted).
+
+### Usage status line
+
+Providers with a `usage` block (`zcode`: coding-plan quota, `deepcode`: balance)
+feed `shmulcode-usage-refresh`, which writes a cache every 15 minutes (run it
+from a timer). `shmulcode-statusline <your statusline command>` then appends a
+second line with GSD-style 10-block bars (Claude's own `rate_limits` are cached
+from the status line input). Both come from
+`config.programs.shmulcode.usage.{refresh,statusline}`; the manifest they read
+holds only public endpoints and key-file paths. `SHMULCODE_STATUSLINE_USAGE=0`
+turns line two off. A provider with no key file, or whose account has no plan,
+is simply omitted.
+
+Other things the JSON can carry, per the settings docs: `permissions`,
+`outputStyle`, `statusLine`, `hooks`, `modelPicker` / `fallbackModel` /
+`availableModels`, and `env` for non-secret tuning such as
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`.
+
 ## Pack composition (GSD and REA)
 
 shmulcode can switch on the GSD and REA Home Manager packs from the same module.

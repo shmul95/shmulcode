@@ -20,9 +20,17 @@
 , gsdGateExempt ? false              # export GSD_API_GATE=off (host's gsd-api-token-gate skips its prompt)
 , extraArgs ? [ ]                    # fixed args; user args come after
 , claudePackage ? pkgs.claude-code   # injectable so checks can use a stub
+# keyFile: path STRING to a file holding ONLY the provider key (a raw key, or a
+# `[export ]VAR=key` line). Read at runtime and exported as `keyVar`. With
+# keyFile set and envFile null there is no env-file stage at all: every
+# non-secret value comes from extraEnv / settings, the secret from keyFile.
+, keyFile ? null
+, keyVar ? "ANTHROPIC_API_KEY"
 }:
 let
   lib = pkgs.lib;
+  # keyFile without an envFile: provider values are all declarative.
+  skipEnvFile = keyFile != null && envFile == null;
   resolver = import ./resolve-env-file.nix { inherit lib; };
   requiredLabels = resolver.requiredLabels requiredVars;
   commandExe = lib.getExe claudePackage;          # absolute store path (CORE-02)
@@ -56,6 +64,7 @@ pkgs.writeShellApplication {
     set +x
     set +v
 
+    ${lib.optionalString (!skipEnvFile) ''
     # ---- 1. resolve (override > baked > XDG/HOME) ----
     ${resolution}
 
@@ -87,6 +96,7 @@ pkgs.writeShellApplication {
     if [ -n "''${SHMULCODE_DEBUG:-}" ]; then
       echo "${name}: debug: resolved ($origin): $env_file (mode ''${mode:-unknown})" >&2
     fi
+    ''}
 
     # ---- 4. hygiene: drop ambient provider vars (compgen is absent in nixpkgs bash) ----
     for __v in "''${!ANTHROPIC_@}"; do unset -- "$__v"; done
@@ -100,6 +110,7 @@ pkgs.writeShellApplication {
     ${extraEnvLines}
     ${lib.optionalString gsdGateExempt "export GSD_API_GATE=off"}
 
+    ${lib.optionalString (!skipEnvFile) ''
     # ---- 6. preflight: BOM, CRLF, syntax ----
     if [[ "$(<"$env_file")" == $'\xef\xbb\xbf'* ]]; then
       echo "${name}: environment file starts with a UTF-8 BOM: $env_file" >&2
@@ -141,13 +152,55 @@ pkgs.writeShellApplication {
     # value-expanding test below (e.g. [ -z "$ANTHROPIC_AUTH_TOKEN" ]).
     set +x
     set +v
+    ''}
 
+
+    ${lib.optionalString (keyFile != null) ''
+    # ---- 7b. key file: the ONLY secret, read at runtime ----
+    # Never traced, never echoed. Accepts a raw key or a `[export ]VAR=key`
+    # line (optionally quoted) so an old env file keeps working as a key file.
+    set +u
+    key_file="${keyFile}"
+    set -u
+    if [ ! -r "$key_file" ]; then
+      echo "${name}: key file not found or not readable: $key_file" >&2
+      exit 78
+    fi
+    __kmode="$(stat -L -c '%a' "$key_file" 2>/dev/null || true)"
+    if [ -n "$__kmode" ] && (( (8#$__kmode & 8#077) != 0 )); then
+      echo "${name}: warning: $key_file is group/world-accessible (mode $__kmode); chmod 600" >&2
+    fi
+    __kline=""
+    __kfirst=""
+    while IFS= read -r __kl || [ -n "$__kl" ]; do
+      case "$__kl" in "#"*) continue ;; esac
+      [ -n "''${__kl//[[:space:]]/}" ] || continue
+      [ -n "$__kfirst" ] || __kfirst="$__kl"
+      __kt="''${__kl#export }"
+      case "$__kt" in
+        "${keyVar}="*) __kline="''${__kt#${keyVar}=}"; break ;;
+      esac
+    done < "$key_file"
+    # No VAR= line: the first non-comment line is the raw key.
+    [ -n "$__kline" ] || __kline="$__kfirst"
+    __kline="''${__kline%\"}"; __kline="''${__kline#\"}"
+    __kline="''${__kline%\'}"; __kline="''${__kline#\'}"
+    if [ -z "$__kline" ]; then
+      echo "${name}: key file is empty: $key_file" >&2
+      exit 78
+    fi
+    export ${keyVar}="$__kline"
+    unset __kl __kline __kfirst __kt __kmode
+    if [ -n "''${SHMULCODE_DEBUG:-}" ]; then
+      echo "${name}: debug: key loaded from $key_file into ${keyVar}" >&2
+    fi
+    ''}
     # ---- 8. validate required variables (names only, never values) ----
     missing=()
     ${resolver.mkRequiredChecks requiredVars}
     if [ ''${#missing[@]} -ne 0 ]; then
       echo "${name}: missing required variables: ''${missing[*]}" >&2
-      echo "${name}: define them in $env_file" >&2
+      echo "${name}: define them in ${if skipEnvFile then "the provider config (extraEnv / keyFile)" else "$env_file"}" >&2
       exit 78
     fi
 

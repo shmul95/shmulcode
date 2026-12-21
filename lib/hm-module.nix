@@ -59,6 +59,90 @@ let
   enabled = lib.filterAttrs (_: i: i.enable) cfg.instances;
   enabledValues = builtins.attrValues enabled;
 
+  # ---- provider registry + common selector (providers/*.nix) ----
+  registry = import ./providers.nix { inherit lib; };
+
+  # One option per model-selector slot; null = "not set at this level".
+  modelsOptions = lib.genAttrs [ "default" "opus" "sonnet" "haiku" "subagent" ] (slot:
+    lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description =
+        {
+          default = "Selected model: settings.json `model` (what a session starts on).";
+          opus = "Model id the `opus` alias resolves to (ANTHROPIC_DEFAULT_OPUS_MODEL).";
+          sonnet = "Model id the `sonnet` alias resolves to (ANTHROPIC_DEFAULT_SONNET_MODEL).";
+          haiku = "Model id the `haiku` alias resolves to, also used for background work (ANTHROPIC_DEFAULT_HAIKU_MODEL).";
+          subagent = "Default model for subagents (CLAUDE_CODE_SUBAGENT_MODEL).";
+        }.${slot};
+    });
+  jsonType = (pkgs.formats.json { }).type;
+  providerOf = instanceName: i:
+    registry.${if i.provider != null then i.provider else instanceName} or null;
+
+  # Model selector. Precedence per slot: instance > provider > common.
+  modelSlots = [ "default" "opus" "sonnet" "haiku" "subagent" ];
+  pick = slot: instanceName: i:
+    let
+      p = providerOf instanceName i;
+      candidates = [ i.models.${slot} ]
+        ++ lib.optional (p != null) p.models.${slot}
+        ++ [ cfg.common.models.${slot} ];
+    in lib.findFirst (v: v != null) null candidates;
+
+  # Slots that are environment variables (aliases + subagent default). The
+  # `default` slot is the settings.json `model` key instead.
+  modelEnv = instanceName: i:
+    lib.filterAttrs (_: v: v != null) {
+      ANTHROPIC_DEFAULT_OPUS_MODEL = pick "opus" instanceName i;
+      ANTHROPIC_DEFAULT_SONNET_MODEL = pick "sonnet" instanceName i;
+      ANTHROPIC_DEFAULT_HAIKU_MODEL = pick "haiku" instanceName i;
+      CLAUDE_CODE_SUBAGENT_MODEL = pick "subagent" instanceName i;
+    };
+
+  # Everything public a provider contributes to the launcher environment.
+  providerEnv = instanceName: i:
+    let p = providerOf instanceName i;
+    in (lib.optionalAttrs (p != null && p.baseUrl != null) { ANTHROPIC_BASE_URL = p.baseUrl; })
+      // modelEnv instanceName i;
+
+  # settings.json content (docs: `model`, `availableModels`, `env`, ...).
+  # Merge order: common < provider < instance, then the typed `model` slot.
+  settingsOf = instanceName: i:
+    let
+      p = providerOf instanceName i;
+      def = pick "default" instanceName i;
+    in lib.foldl' lib.recursiveUpdate { } [
+      cfg.common.settings
+      (if p != null then p.settings else { })
+      i.settings
+      (lib.optionalAttrs (def != null) { model = def; })
+    ];
+
+  settingsArgs = instanceName: i:
+    let s = settingsOf instanceName i;
+    in lib.optionals (s != { }) [
+      "--settings"
+      "${pkgs.writeText "shmulcode-${instanceName}-settings.json" (builtins.toJSON s)}"
+    ];
+
+  # ---- usage manifest (public data + key-file PATHS only) ----
+  usageInstances = lib.filterAttrs
+    (n: i: let p = providerOf n i; in p != null && p.usage != null && (i.keyFile != null || i.envFile != null))
+    enabled;
+  usageManifest = pkgs.writeText "shmulcode-usage-manifest.json" (builtins.toJSON {
+    providers = lib.mapAttrs
+      (n: i:
+        let p = providerOf n i;
+        in {
+          keyFile = if i.keyFile != null then i.keyFile else i.envFile;
+          keyVar = p.authVar;
+          usage = p.usage;
+        })
+      usageInstances;
+  });
+  usagePkgs = import ./usage-package.nix { inherit pkgs; manifest = usageManifest; };
+
   launchers = lib.mapAttrs
     (instanceName: i:
       mkLauncher {
@@ -66,13 +150,17 @@ let
         name = i.command;          # binary name + meta.mainProgram
         envName = instanceName;    # XDG/HOME segment, error labels, init hint
         envFile = i.envFile;
+        keyFile = i.keyFile;
+        keyVar = let p = providerOf instanceName i; in if p != null then p.authVar else "ANTHROPIC_API_KEY";
         requiredVars = i.requiredVars;
-        extraEnv = i.extraEnv;
+        # explicit extraEnv wins over registry-derived values
+        extraEnv = providerEnv instanceName i // i.extraEnv;
         gsdGateExempt = i.gsdGateExempt;
         # REA pack contract: pass its MCP config via --mcp-config WITHOUT
         # --strict-mcp-config. `config.programs ? rea` guards the checks factory
         # (packModules = [ ]) where programs.rea does not exist.
         extraArgs = i.extraArgs
+          ++ settingsArgs instanceName i
           ++ lib.optionals (cfg.rea.mcpConfig && (options.programs ? rea) && config.programs.rea.enable)
             [ "--mcp-config" "${config.programs.rea.mcpConfigFile}" ]
           # shmulsidian pack: same contract, appended after rea so a host that
@@ -109,6 +197,48 @@ in
       '';
     };
 
+    common = {
+      models = modelsOptions;
+      settings = lib.mkOption {
+        type = jsonType;
+        default = { };
+        example = lib.literalExpression ''{ availableModels = [ "sonnet" "haiku" ]; outputStyle = "Explanatory"; }'';
+        description = ''
+          settings.json keys applied to EVERY instance (see the Claude Code
+          settings docs), passed with `--settings`. Precedence, lowest to
+          highest: common, provider, instance. Model slots resolve
+          instance > provider > common, so `common.models` is the fallback for
+          providers that do not pin a model.
+        '';
+      };
+    };
+
+    usage = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Render the usage manifest and build `shmulcode-usage-refresh` /
+          `shmulcode-statusline` from the enabled instances' providers.
+        '';
+      };
+      manifest = lib.mkOption {
+        type = lib.types.package;
+        readOnly = true;
+        description = "Store file listing providers with a usage source and their key-file PATHS (no secrets).";
+      };
+      refresh = lib.mkOption {
+        type = lib.types.package;
+        readOnly = true;
+        description = "`shmulcode-usage-refresh`, with the manifest baked in. Run it from a timer.";
+      };
+      statusline = lib.mkOption {
+        type = lib.types.package;
+        readOnly = true;
+        description = "`shmulcode-statusline`: `statusLine.command = \"<pkg>/bin/shmulcode-statusline <existing command>\"`.";
+      };
+    };
+
     instances = lib.mkOption {
       type = lib.types.attrsOf (lib.types.submodule ({ name, ... }: {
         options = {
@@ -130,6 +260,42 @@ in
               `config.sops.secrets."mimocode-env".path`. Never a Nix path:
               a path copies the file into the world-readable store. `null`
               keeps runtime resolution (SHMULCODE_ENV_FILE > XDG/HOME).
+            '';
+          };
+
+          provider = lib.mkOption {
+            type = lib.types.nullOr lib.types.str;
+            default = null;
+            description = ''
+              Registry entry (providers/<name>.nix) whose public defaults this
+              instance uses: base URL, model selector, settings, usage source.
+              `null` means "the entry named like the instance, if there is one".
+            '';
+          };
+
+          keyFile = lib.mkOption {
+            type = lib.types.nullOr lib.types.str;
+            default = null;
+            example = ''config.age.secrets."zcode-key".path'';
+            description = ''
+              Path STRING to a file holding ONLY the provider key. Read at
+              runtime and exported as the provider's key variable; with no
+              `envFile` there is no env-file stage at all. The same path feeds
+              the usage status line, so one secret serves both. Never a Nix
+              path (that would copy the secret into the store).
+            '';
+          };
+
+          models = modelsOptions;
+
+          settings = lib.mkOption {
+            type = jsonType;
+            default = { };
+            description = ''
+              Extra Claude Code settings.json keys for this instance, passed
+              with `--settings` (e.g. `availableModels`, `outputStyle`,
+              `permissions`). Merged over provider and common settings. It is
+              rendered into the world-readable store: no secrets.
             '';
           };
 
@@ -200,8 +366,15 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    programs.shmulcode.usage = {
+      manifest = usageManifest;
+      refresh = usagePkgs.refresh;
+      statusline = usagePkgs.statusline;
+    };
+
     home.packages = builtins.attrValues launchers
-      ++ lib.optional (cfg.installAdminCommand && adminPackage != null) adminPackage;
+      ++ lib.optional (cfg.installAdminCommand && adminPackage != null) adminPackage
+      ++ lib.optionals cfg.usage.enable [ usagePkgs.refresh usagePkgs.statusline ];
 
     assertions = [
       {
@@ -224,6 +397,28 @@ in
             (builtins.attrNames i.extraEnv))
           instanceValues;
         message = "programs.shmulcode: extraEnv is baked into the Nix store and must not hold credentials — remove any *KEY*/*TOKEN*/*SECRET*/*PASSWORD* entry and put it in the env file instead";
+      }
+      {
+        assertion = builtins.all
+          (i: i.keyFile == null || (i.keyFile != "" && !(lib.hasInfix "/nix/store/" i.keyFile) && pathSafe i.keyFile))
+          instanceValues;
+        message = "programs.shmulcode: keyFile must be a non-empty runtime path string (never a /nix/store path) containing only [A-Za-z0-9_./+{}$:@-]";
+      }
+      {
+        # settings land in the world-readable store: same credential rule as extraEnv.
+        assertion =
+          let
+            secretish = k: builtins.match ".*(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL).*" (lib.toUpper k) != null;
+            envNames = s: builtins.attrNames (s.env or { });
+            all = [ cfg.common.settings ] ++ map (i: i.settings) instanceValues;
+          in builtins.all (s: !(builtins.any secretish (envNames s))) all;
+        message = "programs.shmulcode: settings.env is baked into the Nix store and must not hold credentials — use keyFile";
+      }
+      {
+        assertion = builtins.all
+          (n: cfg.instances.${n}.provider == null || registry ? ${cfg.instances.${n}.provider})
+          instanceNames;
+        message = "programs.shmulcode: instances.<n>.provider must name a file in providers/ (${lib.concatStringsSep ", " (builtins.attrNames registry)})";
       }
       {
         # WR-04: an empty any-of group renders invalid bash (`if ; then`).
