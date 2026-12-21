@@ -51,7 +51,7 @@ store() {
 # array index; amounts stay strings.
 fetch_deepseek_balance() {
 	local url="$1" key="$2" body
-	body="$("$curl_bin" -fsS --max-time 10 -H "Authorization: Bearer $key" "$url")" || return 10
+	body="$("$curl_bin" -fsS --max-time 10 -H "Authorization: Bearer $key" "${hdr_args[@]}" "$url")" || return 10
 	jq -e '(.balance_infos | type) == "array"' >/dev/null 2>&1 <<<"$body" || return 11
 	jq -c '{usd: ([.balance_infos[]? | select(.currency == "USD") | .total_balance][0] // null),
 	        cny: ([.balance_infos[]? | select(.currency == "CNY") | .total_balance][0] // null)}' <<<"$body"
@@ -59,23 +59,31 @@ fetch_deepseek_balance() {
 
 # Z.ai / bigmodel coding-plan quota. UNDOCUMENTED monitor endpoint: the key is
 # sent raw (no "Bearer"). {success:false} means no plan -> return 12 (drop).
-# Windows are classified by position among TOKENS_LIMIT entries (first = 5h,
-# second = weekly), the same rule community tools use.
+# Team plans need `?type=2` plus organisation/project headers (usage.headers).
+# Entries: TOKENS_LIMIT, or CREDIT_LIMIT on credit plans where `usage` is the
+# TOTAL and `currentValue` the USED amount. Windows are told apart by `unit`
+# (3 = 5h, 6 = weekly), falling back to position for entries without one.
 fetch_glm_quota() {
 	local url="$1" key="$2" body
 	body="$("$curl_bin" -fsS --max-time 10 -H "Authorization: $key" \
-		-H 'Accept-Language: en-US,en' -H 'Content-Type: application/json' "$url")" || return 10
+		-H 'Accept-Language: en-US,en' -H 'Content-Type: application/json' \
+		"${hdr_args[@]}" "$url")" || return 10
 	if jq -e '.success == false' >/dev/null 2>&1 <<<"$body"; then return 12; fi
-	jq -ce '[.data.limits[]? | select(.type == "TOKENS_LIMIT")] as $t
-		| if ($t | length) == 0 then error("no TOKENS_LIMIT") else
-		  {windows: [range(0; ($t | length)) as $i | select($i < 2)
-		    | {name: (if $i == 0 then "5h" else "7d" end),
-		       pct: ($t[$i].percentage // null),
-		       resets_at: (($t[$i].nextResetTime // null) | if . then ./1000 | floor else null end)}]} end' <<<"$body" 2>/dev/null || return 11
+	jq -ce '[.data.limits[]? | select(.type == "TOKENS_LIMIT" or .type == "CREDIT_LIMIT")] as $t
+		| if ($t | length) == 0 then error("no quota entries") else
+		  {windows: ([range(0; ($t | length)) as $i | $t[$i] as $e
+		    | {name: (if $e.unit == 3 then "5h" elif $e.unit == 6 then "7d"
+		              elif $i == 0 then "5h" elif $i == 1 then "7d" else null end),
+		       pct: (if (($e.usage // 0) > 0) and ($e.currentValue != null)
+		             then ($e.currentValue / $e.usage * 100) else ($e.percentage // null) end),
+		       resets_at: (($e.nextResetTime // null) | if . then ./1000 | floor else null end)}]
+		    | map(select(.name != null and .pct != null)) | unique_by(.name))} end' <<<"$body" 2>/dev/null || return 11
 }
 
-while IFS=$'\x1f' read -r name kind url label color keyfile keyvar; do
+while IFS=$'\x1f' read -r name kind url label color keyfile keyvar headers; do
 	[[ -n "$name" ]] || continue
+	hdr_args=()
+	while IFS= read -r h; do [[ -n "$h" ]] && hdr_args+=(-H "$h"); done < <(jq -r 'to_entries[] | "\(.key): \(.value)"' <<<"${headers:-{\}}")
 	meta="$(jq -cn --arg k "$kind" --arg l "$label" --arg c "$color" \
 		'{kind: (if $k == "deepseek-balance" then "balance" else "windows" end), label: $l, color: $c}')"
 	key="$(usage_read_key "$(usage_expand_path "$keyfile")" "$keyvar")" || {
@@ -107,6 +115,6 @@ while IFS=$'\x1f' read -r name kind url label color keyfile keyvar; do
 	esac
 done < <(jq -r '.providers | to_entries[] | select(.value.usage != null)
 	| [.key, .value.usage.kind, .value.usage.url, .value.usage.label, .value.usage.color,
-	   (.value.keyFile // ""), (.value.keyVar // "ANTHROPIC_API_KEY")] | map(tostring) | join("\u001f")' "$manifest")
+	   (.value.keyFile // ""), (.value.keyVar // "ANTHROPIC_API_KEY"), ((.value.usage.headers // {}) | tojson)] | map(tostring) | join("\u001f")' "$manifest")
 
 exit 0

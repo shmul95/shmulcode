@@ -45,6 +45,7 @@
                   enable = true;
                   keyFile = "/tmp/shmulcode-check-zkey";
                   settings.availableModels = [ "sonnet" ];
+                  usage.headers = { bigmodel-organization = "org-x"; bigmodel-project = "proj-x"; };
                   package = stub;
                 };
                 deepcode = {
@@ -99,6 +100,8 @@
           jq -e '.providers.zcode.usage.kind == "glm-quota"
                  and .providers.deepcode.usage.kind == "deepseek-balance"
                  and .providers.zcode.keyFile == "/tmp/shmulcode-check-zkey"
+                 and .providers.zcode.usage.headers["bigmodel-project"] == "proj-x"
+                 and .providers.zcode.usage.label == "GL"
                  and (.providers | has("mimocode") | not)' ${um.manifest}
           ! grep -q 'sk-zzzzzzzz' ${um.manifest}
           touch $out
@@ -110,10 +113,12 @@
           mkdir -p bin
           cat > bin/curl <<'STUB'
           #!${pkgs.runtimeShell}
+          echo "$*" >> "$CURL_LOG"
           for a in "$@"; do u="$a"; done
           case "$u" in
             *deepseek*) echo '{"balance_infos":[{"currency":"CNY","total_balance":"8.93"},{"currency":"USD","total_balance":"0.00"}]}';;
             *glm-ok*)   echo '{"success":true,"data":{"limits":[{"type":"TOKENS_LIMIT","percentage":100,"nextResetTime":1779792169974},{"type":"TOKENS_LIMIT","percentage":67,"nextResetTime":1779964969979}]}}';;
+            *glm-credit*) echo '{"success":true,"data":{"limits":[{"type":"CREDIT_LIMIT","unit":6,"number":1,"percentage":10,"nextResetTime":1779964969979},{"type":"CREDIT_LIMIT","unit":3,"number":5,"usage":2000,"currentValue":930,"remaining":1069,"percentage":46,"nextResetTime":1779792169974},{"type":"TIME_LIMIT","unit":5,"percentage":0}]}}';;
             *glm-none*) echo '{"code":500,"success":false}';;
             *) exit 22;;
           esac
@@ -125,16 +130,24 @@
           {"providers":{
             "deepcode":{"keyFile":"$PWD/ds.key","usage":{"kind":"deepseek-balance","url":"https://deepseek.test/b","label":"DS","color":"1;2;3"}},
             "zcode":{"keyFile":"$PWD/glm.key","usage":{"kind":"glm-quota","url":"https://glm-ok.test/q","label":"GL","color":"4;5;6"}},
+            "credit":{"keyFile":"$PWD/glm.key","usage":{"kind":"glm-quota","url":"https://glm-credit.test/q?type=2","label":"GC","color":"2;3;4","headers":{"bigmodel-organization":"org-1","bigmodel-project":"proj-1"}}},
             "noplan":{"keyFile":"$PWD/glm.key","usage":{"kind":"glm-quota","url":"https://glm-none.test/q","label":"GN","color":"7;8;9"}},
             "nokey":{"keyFile":"$PWD/missing","usage":{"kind":"glm-quota","url":"https://glm-ok.test/q","label":"NK","color":"7;8;9"}}}}
           JSON
           export SHMULCODE_USAGE_MANIFEST=$PWD/m.json SHMULCODE_USAGE_CACHE=$PWD/cache.json
           export SHMULCODE_CURL=$PWD/bin/curl
+          export CURL_LOG=$PWD/curl.log
 
           ${um.refresh}/bin/shmulcode-usage-refresh
-          jq -e '(keys | sort) == ["deepcode","zcode"]
+          jq -e '(keys | sort) == ["credit","deepcode","zcode"]
                  and .deepcode.cny == "8.93"
                  and .zcode.windows[0].pct == 100 and .zcode.windows[1].pct == 67' cache.json
+          # credit plan: windows by unit (weekly listed first), pct = currentValue/usage
+          jq -e '.credit.windows[0].name == "5h" and .credit.windows[0].pct == 46.5
+                 and .credit.windows[1].name == "7d" and .credit.windows[1].pct == 10' cache.json
+          # team-plan headers reach curl
+          grep -q 'bigmodel-organization: org-1' curl.log
+          grep -q 'bigmodel-project: proj-1' curl.log
 
           # a failing fetch keeps the previous values and records the error
           sed -i 's/glm-ok/glm-broken/' m.json

@@ -127,8 +127,14 @@ let
     ];
 
   # ---- usage manifest (public data + key-file PATHS only) ----
+  # provider usage block with the instance override merged over it
+  usageOf = n: i:
+    let p = providerOf n i;
+        base = if p != null then p.usage else null;
+    in if base == null && i.usage == { } then null
+       else lib.recursiveUpdate (if base == null then { } else base) i.usage;
   usageInstances = lib.filterAttrs
-    (n: i: let p = providerOf n i; in p != null && p.usage != null && (i.keyFile != null || i.envFile != null))
+    (n: i: usageOf n i != null && (i.keyFile != null || i.envFile != null))
     enabled;
   usageManifest = pkgs.writeText "shmulcode-usage-manifest.json" (builtins.toJSON {
     providers = lib.mapAttrs
@@ -137,7 +143,7 @@ let
         in {
           keyFile = if i.keyFile != null then i.keyFile else i.envFile;
           keyVar = p.authVar;
-          usage = p.usage;
+          usage = usageOf n i;
         })
       usageInstances;
   });
@@ -287,6 +293,18 @@ in
           };
 
           models = modelsOptions;
+
+          usage = lib.mkOption {
+            type = jsonType;
+            default = { };
+            example = lib.literalExpression ''{ url = "https://bigmodel.cn/api/monitor/usage/quota/limit?type=2"; headers = { bigmodel-organization = "org-..."; bigmodel-project = "proj-..."; }; }'';
+            description = ''
+              Overrides merged over the provider's `usage` block (url, headers, label, ...).
+              Use it for account-specific values that do not belong in the public
+              registry, e.g. the organisation/project headers of a GLM team plan.
+              Rendered into the (non-secret) usage manifest: no credentials.
+            '';
+          };
 
           settings = lib.mkOption {
             type = jsonType;
