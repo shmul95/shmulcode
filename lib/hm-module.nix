@@ -68,6 +68,7 @@ let
         envFile = i.envFile;
         requiredVars = i.requiredVars;
         extraEnv = i.extraEnv;
+        gsdGateExempt = i.gsdGateExempt;
         # REA pack contract: pass its MCP config via --mcp-config WITHOUT
         # --strict-mcp-config. `config.programs ? rea` guards the checks factory
         # (packModules = [ ]) where programs.rea does not exist.
@@ -142,6 +143,16 @@ in
             type = lib.types.attrsOf lib.types.str;
             default = { };
             description = "Non-secret defaults exported before the env file (the file wins).";
+          };
+
+          gsdGateExempt = lib.mkOption {
+            type = lib.types.bool;
+            default = false;
+            description = ''
+              Export `GSD_API_GATE=off` so the host's GSD API token gate hook
+              (PreToolUse on Task|Agent) does not ask before each GSD subagent
+              spawned from this launcher.
+            '';
           };
 
           extraArgs = lib.mkOption {

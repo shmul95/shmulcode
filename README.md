@@ -102,7 +102,8 @@ Diagnostics never print values — only variable *names* and which ones are set.
   module never reads the file; it bakes the path only.
 - Other options per instance: `command` (rename the binary), `extraEnv`
   (non-secret defaults — credential-looking keys are rejected), `extraArgs`,
-  `requiredVars`, `package`.
+  `requiredVars`, `package`, `gsdGateExempt` (exports `GSD_API_GATE=off` so the
+  host's GSD API token gate does not prompt per subagent).
 - `envFile = null` keeps runtime resolution (`SHMULCODE_ENV_FILE` → XDG/HOME).
 
 ## Pack composition (GSD and REA)

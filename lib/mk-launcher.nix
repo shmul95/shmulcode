@@ -17,6 +17,7 @@
 , envFile ? null                     # path STRING or null; never a Nix path
 , requiredVars ? [ "ANTHROPIC_BASE_URL" [ "ANTHROPIC_AUTH_TOKEN" "ANTHROPIC_API_KEY" ] ]
 , extraEnv ? { }                     # non-secret defaults; env file wins
+, gsdGateExempt ? false              # export GSD_API_GATE=off (host's gsd-api-token-gate skips its prompt)
 , extraArgs ? [ ]                    # fixed args; user args come after
 , claudePackage ? pkgs.claude-code   # injectable so checks can use a stub
 }:
@@ -97,6 +98,7 @@ pkgs.writeShellApplication {
     # env file (or extraEnv) can still override this by exporting it again.
     export CLAUDE_CODE_AUTO_MODE_SERVER=0
     ${extraEnvLines}
+    ${lib.optionalString gsdGateExempt "export GSD_API_GATE=off"}
 
     # ---- 6. preflight: BOM, CRLF, syntax ----
     if [[ "$(<"$env_file")" == $'\xef\xbb\xbf'* ]]; then
