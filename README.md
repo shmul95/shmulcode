@@ -155,6 +155,32 @@ or configures it; the GSD pack asserts clearly when it is missing.
   `shmulcode-compose` check), and it exercises the claude launcher only, not
   mimocode/deepcode specifically.
 
+### shmulsidian pack
+
+shmulcode also bridges the shmulsidian pack (`shmulsidian-pack`, input follows
+shmulcode's `nixpkgs`; its module is imported through `packModules`):
+
+| Option | Default | Effect |
+|---|---|---|
+| `programs.shmulcode.shmulsidian.enable` | `false` | `programs.shmulsidian.enable` (vault scripts, CLI, pinned vault MCP) |
+| `programs.shmulcode.shmulsidian.mcpConfig` | `true` | append `--mcp-config <programs.shmulsidian.mcpConfigFile>` to every enabled launcher |
+
+- When `programs.shmulsidian.enable` resolves to true (and `mcpConfig` is on),
+  the flag goes after the instance's own `extraArgs` and after rea's flag, so a
+  host that passed the same flag by hand and deletes it gets an identical
+  launcher. `--strict-mcp-config` is never passed.
+- The bridge is a `lib.mkDefault` gated by the master `programs.shmulcode.enable`;
+  `programs.shmulsidian.enable = lib.mkForce false` wins. `vaultPath` is not
+  set here: it stays a host value (`programs.shmulsidian.vaultPath`).
+- aarch64-linux: the pack has no pinned MCP server there, `mcpConfigFile` is
+  `null` and no flag is added.
+- The vault clone versus the flake-pinned MCP distinction (pulling the vault
+  does not update the pinned server) is documented in the pack's README.
+- Tree position: shmulcode is a root; shmulsidian is nested under it. The pack
+  module is keyed, so importing it from several roots at once is safe.
+  `tests/mutate-check.sh` proves `pack-composition` goes red for each of four
+  mutants of the bridge and the flag.
+
 ## No `allowUnfree` needed
 
 `claude-code` is unfree. The flake instantiates its own nixpkgs with a **scoped**

@@ -1,7 +1,7 @@
 # lib/hm-packs.nix — pack composition options for the shmulcode HM module.
 #
 # Imported by lib/hm-module.nix. It only adds options and mkDefault wiring.
-# The pack modules themselves (programs.gsd / programs.rea) are supplied by the
+# The pack modules themselves (programs.gsd / programs.rea / programs.shmulsidian) are supplied by the
 # flake through the factory's `packModules` argument; when they are absent
 # (modules/checks.nix builds the factory with `packModules = [ ]`) the guarded
 # config below is skipped so the standalone module still evaluates.
@@ -41,6 +41,27 @@ in
         '';
       };
     };
+
+    shmulsidian = {
+      enable = lib.mkEnableOption ''
+        the shmulsidian pack (`programs.shmulsidian`). Off by default and
+        independent of `programs.shmulcode.instances`. Implemented with
+        `lib.mkDefault`, so a host can still override
+        `programs.shmulsidian.enable` directly. Gated by the master
+        `programs.shmulcode.enable`
+      '';
+      mcpConfig = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          When `programs.shmulsidian.enable` is true, append
+          `--mcp-config <programs.shmulsidian.mcpConfigFile>` to every enabled
+          instance's launcher arguments (after any rea flag). No flag is added
+          when `mcpConfigFile` is null (aarch64-linux). `--strict-mcp-config` is
+          never passed, so rea and user-level MCP servers keep working.
+        '';
+      };
+    };
   };
 
   # Guarded: the pack options only exist when the flake passed packModules.
@@ -52,6 +73,11 @@ in
       programs.rea.enable = lib.mkDefault (cfg.enable && cfg.rea.enable);
       programs.rea.ghidra.enable = lib.mkDefault cfg.rea.ghidra.enable;
       programs.rea.android.enable = lib.mkDefault cfg.rea.android.enable;
+    })
+    (lib.optionalAttrs (options.programs ? shmulsidian) {
+      # mkIf, not an unconditional value: another bridge (hermes-shmulsidian) may also reach
+      # programs.shmulsidian.enable, and two mkDefault values (true vs false) would conflict.
+      programs.shmulsidian.enable = lib.mkIf (cfg.enable && cfg.shmulsidian.enable) (lib.mkDefault true);
     })
   ];
 }

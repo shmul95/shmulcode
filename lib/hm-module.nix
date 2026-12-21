@@ -14,7 +14,7 @@
 { nixpkgs
 , supportedSystems ? [ "x86_64-linux" "aarch64-linux" ]
 , shmulcodePackages ? { }   # system -> packages attrset (for the admin command)
-, packModules ? [ ]       # pack HM modules the flake composes (gsd, rea); empty keeps standalone/checks factories working
+, packModules ? [ ]       # pack HM modules the flake composes (gsd, rea, shmulsidian); empty keeps standalone/checks factories working
 }:
 { config, lib, options, pkgs, ... }:
 let
@@ -74,7 +74,11 @@ let
         # (packModules = [ ]) where programs.rea does not exist.
         extraArgs = i.extraArgs
           ++ lib.optionals (cfg.rea.mcpConfig && (options.programs ? rea) && config.programs.rea.enable)
-            [ "--mcp-config" "${config.programs.rea.mcpConfigFile}" ];
+            [ "--mcp-config" "${config.programs.rea.mcpConfigFile}" ]
+          # shmulsidian pack: same contract, appended after rea so a host that
+          # passed the flag by hand in extraArgs gets an identical launcher.
+          ++ lib.optionals (cfg.shmulsidian.mcpConfig && (options.programs ? shmulsidian) && config.programs.shmulsidian.enable && config.programs.shmulsidian.mcpConfigFile != null)
+            [ "--mcp-config" "${config.programs.shmulsidian.mcpConfigFile}" ];
         claudePackage = i.package;
         description = "${i.command} — Claude Code via an env file (shmulcode)";
       })
