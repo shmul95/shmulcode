@@ -32,11 +32,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797830728,
-        "narHash": "sha256-namcTA5+eOzjgslvAXQo5O4NMmRq4Z34zl88BpZzTzU=",
+        "lastModified": 1797943601,
+        "narHash": "sha256-4pemqjnwq+Di70PDtpIvpUrwnqP/ue5V0/tnX5oAqvE=",
         "owner": "shmul95",
         "repo": "get-shmul-done",
-        "rev": "3ca4d3ff446be5712c517c38e7930b258e883483",
+        "rev": "662cec8d6761df4beef26651afcea646b5336adb",
         "type": "github"
       },
       "original": {
@@ -52,11 +52,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797815796,
-        "narHash": "sha256-DVhh6FBWhNCP/NzgtHKktI8FXm163JDjpX1DCwShFcg=",
+        "lastModified": 1797920665,
+        "narHash": "sha256-yZuW6rHmTeupJsav/wrLQDd98EelpRHY67BN71h4G/A=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "1292bd7ad19090ec8257dbbc5ad5eda19e065f0a",
+        "rev": "69436795f4d77a0db0af50be012a19f746a44517",
         "type": "github"
       },
       "original": {
@@ -155,11 +155,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797830349,
-        "narHash": "sha256-2exVgkGQoX80IPTYySDlbuGu5NRvIi2HDGfA/ULGYEk=",
+        "lastModified": 1797943610,
+        "narHash": "sha256-uFIwZGFBabYGE0Zlt/x547E2TV+GYhhliCUM1Doc9qk=",
         "owner": "shmul95",
         "repo": "rea-pack",
-        "rev": "36d552e097c4b75828686dbf21047e3349083105",
+        "rev": "02236f9ededbe0b9dd46b47124b7738c07abf237",
         "type": "github"
       },
       "original": {
