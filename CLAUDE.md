@@ -155,7 +155,7 @@ A Nix flake that packages provider-multiplexed Claude Code launchers. One parame
 ## Roadmap Implications
 - **Phase 1 (flake skeleton + builder):** flake-parts/import-tree layout, `allowUnfreePredicate`, `mkLauncher`, per-instance packages, `symlinkJoin` default. Done when `nix build .#mimocode` evaluates and `nix run .#mimocode -- --version` reaches a stub/real claude.
 - **Phase 2 (runtime contract):** env resolution, hygiene, sourcing, permission warning, missing-variable error, exit 78; add checks with a stub claude.
-- **Phase 3 (Home Manager module):** `programs.shmulcode.instances` submodules, `types.str` env paths, store-prefix assertion, flake-pinned claude, `homeManagerModules.default`; consume it from `cabanashmul` replacing `private/{mimocode,deepcode}.nix`.
+- **Phase 3 (Home Manager module):** `programs.shmulcode.instances` submodules (renamed `providers.<id>` by v2.0 phase 15-02), `types.str` env paths, store-prefix assertion, flake-pinned claude, `homeManagerModules.default`; consume it from `cabanashmul` replacing `private/{mimocode,deepcode}.nix`.
 - **Phase 4 (docs + distribution):** the `--` passthrough, `nix profile install` default bundle, env-file format, `CLAUDE_CONFIG_DIR` opt-in, and the `nix run` no-instance caveat.
 ## Version Compatibility
 | Package A | Compatible With | Notes |
