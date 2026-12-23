@@ -3,7 +3,8 @@
 # CONTRACT (record schema v1 — shared by Phase 18 `shmulcode resolve --json`
 # and the Phase 19 dispatcher; do not change one without the other):
 #   ok:  {"v":1,"ok":true,"provider":<id|null>,"model":<id|null>,
-#         "tier":<slot|null>,"native":<bool>,"warning":<line|null>,"auto":<bool>}
+#         "tier":<slot|null>,"native":<bool>,"warning":<line|null>,"auto":<bool>,
+#         "reason":<line|null>}   (reason: null unless auto; one line, no secrets/paths)
 #   err: {"v":1,"ok":false,"code":64|65|66,"message":"<exactly one actionable line>"}
 # Frozen codes (docs/EXIT-CODES.md): 64 usage, 65 unknown model, 66 ambiguous
 # model. The resolver NEVER emits 78 — credentials stay in the launcher engine
@@ -43,9 +44,10 @@ def globHit($globs; $id):
   | [ $globs[]? as $g | select($b | test("^(?:" + ($g | globToRegex) + ")$")) ]
   | length > 0;
 
-def ok($p; $m; $tier; $nat; $warn):
+def okr($p; $m; $tier; $nat; $warn; $reason):
   { v: 1, ok: true, provider: $p, model: $m, tier: $tier,
-    native: $nat, warning: $warn, auto: false };
+    native: $nat, warning: $warn, auto: false, reason: $reason };
+def ok($p; $m; $tier; $nat; $warn): okr($p; $m; $tier; $nat; $warn; null);
 def err($c; $msg): { v: 1, ok: false, code: $c, message: $msg };
 
 $table[0] as $tab
@@ -79,7 +81,7 @@ $table[0] as $tab
     err(64; "shmulcode: unknown provider '\($prov | oneline)' — known providers: \($known | join(", "))")
   elif $model == "auto" then
     { v: 1, ok: true, provider: $prov, model: "auto", tier: null,
-      native: ($prov == $nat.provider), warning: null, auto: true }
+      native: ($prov == $nat.provider), warning: null, auto: true, reason: null }
   elif $prov == $nat.provider then
     if $model == null then ok($prov; null; null; true; null)
     elif $isAlias then ok($prov; $model; $slot; true; null)
