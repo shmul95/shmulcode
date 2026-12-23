@@ -1,0 +1,109 @@
+# dispatch/resolve.jq — the pure model/provider resolver (Phase 16).
+#
+# CONTRACT (record schema v1 — shared by Phase 18 `shmulcode resolve --json`
+# and the Phase 19 dispatcher; do not change one without the other):
+#   ok:  {"v":1,"ok":true,"provider":<id|null>,"model":<id|null>,
+#         "tier":<slot|null>,"native":<bool>,"warning":<line|null>,"auto":<bool>}
+#   err: {"v":1,"ok":false,"code":64|65|66,"message":"<exactly one actionable line>"}
+# Frozen codes (docs/EXIT-CODES.md): 64 usage, 65 unknown model, 66 ambiguous
+# model. The resolver NEVER emits 78 — credentials stay in the launcher engine
+# (Phase 19). "auto" passes through unresolved; Phase 17 extends the ladder.
+#
+# Invocation — the ONLY inputs (pure means pure: no env, no $ENV, no input,
+# no inputs, no debug, no filesystem beyond this file argument, no processes):
+#   jq -n -c -f resolve.jq --slurpfile table provider-table.json \
+#       --argjson request '{"model":<string|null>,"provider":<string|null>}'
+#
+# Table input: lib/provider-table.nix output, shape version 2.
+
+# ---- native semantics: exact jq mirror of lib/collisions.nix ----
+def stripOneM: sub("\\[1m\\]$"; "");
+
+# Escape every regex metacharacter (mirror of lib.escapeRegex usage), then
+# turn a glob into an ANCHORED matcher (mirror of collisions.globToRegex +
+# builtins.match). "glm-*" matches "glm-9.9" but not "GLM-5.4".
+def esc: split("")
+  | map(if test("[\\\\^$.|?*+()\\[\\]{}]") then "\\" + . else . end)
+  | join("");
+def globToRegex: split("*") | map(esc) | join(".*");
+def globHit($globs; $id):
+  ($id | stripOneM) as $b
+  | [ $globs[]? as $g | select($b | test("^(?:" + ($g | globToRegex) + ")$")) ]
+  | length > 0;
+
+def ok($p; $m; $tier; $nat; $warn):
+  { v: 1, ok: true, provider: $p, model: $m, tier: $tier,
+    native: $nat, warning: $warn, auto: false };
+def err($c; $msg): { v: 1, ok: false, code: $c, message: $msg };
+
+$table[0] as $tab
+| ($request.model // null) as $model
+| ($request.provider // null) as $prov
+| $tab.native as $nat
+| ($tab.providers | to_entries | map(.key) | sort) as $known
+| ($model != null and (($model | stripOneM) as $b | ($nat.aliases | index($b)) != null)) as $isAlias
+| ($model != null and (($model | stripOneM) | startswith($nat.prefix))) as $isClaudeId
+| (if $model == null then null
+   else (["default","opus","sonnet","haiku"] | map(select(. == ($model | stripOneM))) | .[0])
+   end) as $slot
+| (if $model == null then []
+   else [ $tab.providers | to_entries[]
+        | select(((.value.catalog // []) | map(.id) | index($model | stripOneM)) != null)
+        | .key ]
+   end) as $catHits
+| (if $model == null then []
+   else [ $tab.providers | to_entries[]
+        | select(globHit(.value.globs // []; $model))
+        | .key ]
+   end) as $globHits
+| (($catHits + $globHits) | unique | sort) as $hits
+| if $model == null and $prov == null then
+    ok(null; null; null; false; null)
+  elif $model == "auto" then
+    { v: 1, ok: true, provider: null, model: "auto", tier: null,
+      native: false, warning: null, auto: true }
+  elif $prov != null and ($known | index($prov)) == null then
+    err(64; "shmulcode: unknown provider '\($prov)' — known providers: \($known | join(", "))")
+  elif $prov == $nat.provider then
+    if $model == null then ok($prov; null; null; true; null)
+    elif $isAlias then ok($prov; $model; $slot; true; null)
+    elif $isClaudeId then ok($prov; $model; null; true; null)
+    else ok($prov; $model; null; true;
+            "shmulcode: model '\($model)' is not a known \($prov) model — passing it through unverified")
+    end
+  elif $prov != null then
+    if $model == null then
+      $tab.providers[$prov].tiers as $t
+      | if $t.default != null then
+          ok($prov; $t.default.id + (if $t.default.oneM then "[1m]" else "" end); "default"; false; null)
+        elif $t.opus != null then
+          ok($prov; $t.opus.id + (if $t.opus.oneM then "[1m]" else "" end); "opus"; false; null)
+        else
+          err(64; "shmulcode: provider '\($prov)' has neither a default nor an opus model configured")
+        end
+    elif $isAlias then
+      $tab.providers[$prov].tiers as $t
+      | ($model | stripOneM) as $a
+      | if $slot != null and $t[$a] != null then
+          ok($prov; $model; $a; false; null)
+        else
+          err(64; "shmulcode: provider '\($prov)' has no '\($a)' tier configured")
+        end
+    elif $isClaudeId then
+      ok($prov; $model; null; false;
+         "shmulcode: '\($model)' is not a \($prov) model — passing it through unverified")
+    elif ($hits | index($prov)) != null then
+      ok($prov; $model; null; false; null)
+    else
+      ok($prov; $model; null; false;
+         "shmulcode: model '\($model)' is not in the \($prov) catalog — passing it through unverified")
+    end
+  elif $isAlias or $isClaudeId then
+    ok($nat.provider; $model; $slot; true; null)
+  elif ($hits | length) == 1 then
+    ok($hits[0]; $model; null; false; null)
+  elif ($hits | length) >= 2 then
+    err(66; "shmulcode: ambiguous model '\($model)': offered by providers: \($hits | join(", ")) — pick one with --provider <id>")
+  else
+    err(65; "shmulcode: unknown model '\($model)' — no provider offers it and no --provider was given")
+  end
