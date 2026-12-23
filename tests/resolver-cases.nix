@@ -105,9 +105,14 @@
     { name = "res-33 deepseek + sonnet tier"; request = { model = "sonnet"; provider = "deepseek"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "deepseek"; model = "sonnet"; tier = "sonnet"; native = false; warning = null; auto = false; }; }; }
     { name = "res-34 deepseek + haiku tier"; request = { model = "haiku"; provider = "deepseek"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "deepseek"; model = "haiku"; tier = "haiku"; native = false; warning = null; auto = false; }; }; }
     { name = "res-35 unknown provider -> 64"; request = { model = null; provider = "bogus"; }; expect = { ok = false; code = 64; message_contains = [ "bogus" "anthropic" "zai" ]; }; }
+    # WR-02 fix, deliberate update: the auto marker carries the explicit
+    # --provider id (schema v1 unchanged); provider validation runs before the
+    # auto branch, so an unknown provider 64s even with --model auto.
     { name = "res-36 auto marker"; request = { model = "auto"; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = null; model = "auto"; tier = null; native = false; warning = null; auto = true; }; }; }
-    { name = "res-37 auto + provider stays marker"; request = { model = "auto"; provider = "zai"; }; expect = { ok = true; record = { v = 1; ok = true; provider = null; model = "auto"; tier = null; native = false; warning = null; auto = true; }; }; }
+    { name = "res-37 auto + provider carried in marker"; request = { model = "auto"; provider = "zai"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "zai"; model = "auto"; tier = null; native = false; warning = null; auto = true; }; }; }
     { name = "res-38 empty request -> passthrough record"; request = { model = null; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = null; model = null; tier = null; native = false; warning = null; auto = false; }; }; }
+    { name = "res-39 auto + unknown provider -> 64"; request = { model = "auto"; provider = "bogus"; }; expect = { ok = false; code = 64; message_contains = [ "bogus" "anthropic" "zai" ]; }; }
+    { name = "res-40 auto + native provider marker"; request = { model = "auto"; provider = "anthropic"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "anthropic"; model = "auto"; tier = null; native = true; warning = null; auto = true; }; }; }
   ];
 
   # Synthetic two-provider overlap: proves exit 66 without touching real data

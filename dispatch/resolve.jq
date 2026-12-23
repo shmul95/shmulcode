@@ -9,6 +9,12 @@
 # model. The resolver NEVER emits 78 — credentials stay in the launcher engine
 # (Phase 19). "auto" passes through unresolved; Phase 17 extends the ladder.
 #
+# WR-02 fix (record change, schema v1 unchanged): --provider is validated
+# BEFORE the auto branch (unknown provider -> 64 even with --model auto), and
+# the auto marker record carries the explicit --provider id (provider: <id>,
+# native set accordingly) so the Phase 17 auto chain can honor it. The first
+# cut emitted provider: null for every auto marker, erasing the request.
+#
 # Invocation — the ONLY inputs (pure means pure: no env, no $ENV, no input,
 # no inputs, no debug, no filesystem beyond this file argument, no processes):
 #   jq -n -c -f resolve.jq --slurpfile table provider-table.json \
@@ -59,11 +65,11 @@ $table[0] as $tab
 | (($catHits + $globHits) | unique | sort) as $hits
 | if $model == null and $prov == null then
     ok(null; null; null; false; null)
-  elif $model == "auto" then
-    { v: 1, ok: true, provider: null, model: "auto", tier: null,
-      native: false, warning: null, auto: true }
   elif $prov != null and ($known | index($prov)) == null then
     err(64; "shmulcode: unknown provider '\($prov)' — known providers: \($known | join(", "))")
+  elif $model == "auto" then
+    { v: 1, ok: true, provider: $prov, model: "auto", tier: null,
+      native: ($prov == $nat.provider), warning: null, auto: true }
   elif $prov == $nat.provider then
     if $model == null then ok($prov; null; null; true; null)
     elif $isAlias then ok($prov; $model; $slot; true; null)
