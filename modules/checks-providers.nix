@@ -105,6 +105,7 @@
       };
       pkgNamed2 = n: lib.findFirst (p: (p.name or "") == n) (throw "no package ${n}") home2.config.home.packages;
       catalogFile = home2.config.programs.shmulcode.catalog;
+      providerTableFile = home2.config.programs.shmulcode.providerTable;
 
       pkgNamed = n: lib.findFirst (p: (p.name or "") == n) (throw "no package ${n}") home.config.home.packages;
       um = home.config.programs.shmulcode.usage;
@@ -193,6 +194,19 @@
                  and .providers.zai.tiers.opus == "glm-5.1"
                  and (.providers.deepseek.models | map(select(.id == "deepseek-v4-pro")) | .[0].oneM == true)' ${catalogFile}
           if grep -q 'shmulcode-check' ${catalogFile}; then echo "negative assertion failed (leak/unexpected match)"; exit 1; fi
+
+          # Provider table (Phase 16 resolver input): same builder as the flake
+          # side; REG-06 tier override + extraModels flow into the table; v2
+          # shape with normalized tiers; PUBLIC data only.
+          jq -e '.version == 2
+                 and .native.provider == "anthropic"
+                 and .providers.zai.tiers.opus == { id: "glm-5.1", oneM: false }
+                 and .providers.zai.tiers.sonnet == { id: "glm-5.3-flash", oneM: false }
+                 and (.providers.zai.catalog | map(.id) | index("glm-9") != null)
+                 and .providers.deepseek.tiers.opus == { id: "deepseek-v4-pro", oneM: true }
+                 and .providers.xiaomi.tiers.haiku == { id: "mimo-v2.6-flash", oneM: false }
+                 and .providers.anthropic.baseUrl == false' ${providerTableFile}
+          if grep -qE 'keyVar|authVar|API_KEY|keyFile|agenix|sops' ${providerTableFile}; then echo "negative assertion failed (leak/unexpected match)"; exit 1; fi
           touch $out
         '';
 

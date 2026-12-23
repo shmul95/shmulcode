@@ -168,6 +168,24 @@ let
   };
   catalogFile = pkgs.writeText "shmulcode-catalog.json" (builtins.toJSON catalogData);
 
+  # ---- provider table JSON (resolver input, public data only; Phase 16) ----
+  # Same builder as the flake side (modules/provider-table.nix) applied to the
+  # MERGED registry: per-instance tier overrides (pick) + extraModels, exactly
+  # like catalogData above, so launch/resolve/completions can never drift
+  # (one builder, two renderers). Ad-hoc instance ids are not registry rows —
+  # same rule as the catalog.
+  mergedRegistry = lib.mapAttrs
+    (pid: p:
+      let i = cfg.providers.${pid} or null;
+      in if i == null || !i.enable then p
+      else p // {
+        models = lib.genAttrs modelSlots (slot: pick slot pid i);
+        catalog = p.catalog ++ map toEntry i.extraModels;
+      })
+    registry;
+  providerTableData = import ./provider-table.nix { inherit lib; registry = mergedRegistry; };
+  providerTableFile = pkgs.writeText "shmulcode-provider-table.json" (builtins.toJSON providerTableData);
+
   launchers = lib.mapAttrs
     (instanceName: i:
       mkLauncher {
@@ -270,6 +288,12 @@ in
       type = lib.types.package;
       readOnly = true;
       description = "Store JSON (shmulcode-catalog.json): per-provider tiers, curated models (+ extraModels) and globs. PUBLIC data only, no key paths. Phase 16 and scripts/probe-models.sh consume it.";
+    };
+
+    providerTable = lib.mkOption {
+      type = lib.types.package;
+      readOnly = true;
+      description = "Store JSON (shmulcode-provider-table.json): resolver input (Phase 16+, dispatch/resolve.jq) — per-provider id, normalized tiers, catalog, globs, baseUrl presence. PUBLIC data only, no credential fields. Same builder as flake.lib.providerTable, applied to the merged registry.";
     };
 
     providers = lib.mkOption {
@@ -412,6 +436,7 @@ in
 
   config = lib.mkIf cfg.enable {
     programs.shmulcode.catalog = catalogFile;
+    programs.shmulcode.providerTable = providerTableFile;
 
     programs.shmulcode.usage = {
       manifest = usageManifest;
