@@ -103,8 +103,8 @@
       # Success canary: one baked instance plus one renamed, runtime-resolution
       # instance (the latter exercises envName in the XDG/HOME path and the hint).
       hmGood = mkHome [{
-        programs.shmulcode.instances = {
-          mimocode = {
+        programs.shmulcode.providers = {
+          xiaomi = {
             enable = true;
             envFile = "/run/agenix/mimocode-env";
             package = hmStub;
@@ -113,6 +113,7 @@
             enable = true;
             command = "grok";
             envFile = null;
+            extraEnv.ANTHROPIC_BASE_URL = "https://grok.test/anthropic";
             package = hmStub;
           };
         };
@@ -124,12 +125,12 @@
 
       # Defining only envFile must NOT enable the instance (explicit enable).
       hmDisabledOnly = mkHome [{
-        programs.shmulcode.instances.deepcode.envFile = "/run/agenix/deepcode-env";
+        programs.shmulcode.providers.deepseek.envFile = "/run/agenix/deepcode-env";
       }];
 
       # Failure probes, one per assertion.
       hmStore = mkHome [{
-        programs.shmulcode.instances.mimocode = {
+        programs.shmulcode.providers.xiaomi = {
           enable = true;
           envFile = "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-env";
           package = hmStub;
@@ -137,7 +138,7 @@
       }];
 
       hmEmpty = mkHome [{
-        programs.shmulcode.instances.mimocode = {
+        programs.shmulcode.providers.xiaomi = {
           enable = true;
           envFile = "";
           package = hmStub;
@@ -146,7 +147,7 @@
 
       # WR-02: a non-prefix form of a store path must also be rejected.
       hmStoreInfix = mkHome [{
-        programs.shmulcode.instances.mimocode = {
+        programs.shmulcode.providers.xiaomi = {
           enable = true;
           envFile = "//nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-env";
           package = hmStub;
@@ -155,7 +156,7 @@
 
       # WR-01: a credential in extraEnv would be baked into the store.
       hmSecretExtraEnv = mkHome [{
-        programs.shmulcode.instances.mimocode = {
+        programs.shmulcode.providers.xiaomi = {
           enable = true;
           envFile = "/run/agenix/mimocode-env";
           package = hmStub;
@@ -165,7 +166,7 @@
 
       # WR-03: a tilde never expands in the double-quoted baked path.
       hmTildePath = mkHome [{
-        programs.shmulcode.instances.mimocode = {
+        programs.shmulcode.providers.xiaomi = {
           enable = true;
           envFile = "~/secrets/mimocode.env";
           package = hmStub;
@@ -174,7 +175,7 @@
 
       # WR-04: an empty any-of group renders invalid bash.
       hmEmptyVarGroup = mkHome [{
-        programs.shmulcode.instances.mimocode = {
+        programs.shmulcode.providers.xiaomi = {
           enable = true;
           envFile = "/run/agenix/mimocode-env";
           package = hmStub;
@@ -183,7 +184,7 @@
       }];
 
       hmBadCommand = mkHome [{
-        programs.shmulcode.instances.mimocode = {
+        programs.shmulcode.providers.xiaomi = {
           enable = true;
           command = "mimo; touch /tmp/pwned";
           envFile = "/run/agenix/mimocode-env";
@@ -192,7 +193,7 @@
       }];
 
       hmBadVars = mkHome [{
-        programs.shmulcode.instances.mimocode = {
+        programs.shmulcode.providers.xiaomi = {
           enable = true;
           envFile = "/run/agenix/mimocode-env";
           requiredVars = [ "ANTHROPIC_BASE_URL; touch /tmp/pwned" ];
@@ -201,7 +202,7 @@
       }];
 
       hmBadPath = mkHome [{
-        programs.shmulcode.instances.mimocode = {
+        programs.shmulcode.providers.xiaomi = {
           enable = true;
           envFile = "/run/agenix/mimo code\"$(touch /tmp/pwned)";
           package = hmStub;
@@ -209,14 +210,14 @@
       }];
 
       hmDup = mkHome [{
-        programs.shmulcode.instances = {
-          mimocode = { enable = true; command = "same"; envFile = "/run/agenix/a"; package = hmStub; };
-          deepcode = { enable = true; command = "same"; envFile = "/run/agenix/b"; package = hmStub; };
+        programs.shmulcode.providers = {
+          xiaomi = { enable = true; command = "same"; envFile = "/run/agenix/a"; package = hmStub; };
+          deepseek = { enable = true; command = "same"; envFile = "/run/agenix/b"; package = hmStub; };
         };
       }];
 
       hmReserved = mkHome [{
-        programs.shmulcode.instances.mimocode = {
+        programs.shmulcode.providers.xiaomi = {
           enable = true;
           command = "claude";
           envFile = "/run/agenix/a";
@@ -236,13 +237,24 @@
         })
         ({ config, ... }: {
           config.age.secrets."mimocode-env".path = "/run/agenix/mimocode-env";
-          config.programs.shmulcode.instances.mimocode = {
+          config.programs.shmulcode.providers.xiaomi = {
             enable = true;
             envFile = config.age.secrets."mimocode-env".path;
             package = hmStub;
           };
         })
       ];
+
+      # Phase 15 probes: anthropic is subscription-only, extraModels collisions, typo guard.
+      hmAnthropicKey = mkHome [{
+        programs.shmulcode.providers.anthropic = { enable = true; keyFile = "/run/agenix/x"; package = hmStub; };
+      }];
+      hmExtra = models: mkHome [{
+        programs.shmulcode.providers.zai = { enable = true; keyFile = "/run/agenix/zai-key"; extraModels = models; package = hmStub; };
+      }];
+      hmTypo = mkHome [{
+        programs.shmulcode.providers.zia = { enable = true; package = hmStub; };
+      }];
 
       # tryEval catches HM's assertion throw; use drvPath to force config + assertions.
       hmTry = x: (builtins.tryEval (builtins.deepSeq x x)).success;
@@ -259,8 +271,9 @@
         # options. Without this, an empty `instances` default would pass
         # zeroHasNoLaunchers vacuously.
         builtinsAreDeclared =
-          builtins.attrNames hmZero.config.programs.shmulcode.instances
-            == [ "deepcode" "grokcode" "mimocode" "zcode" ];
+          builtins.attrNames hmZero.config.programs.shmulcode.providers
+            == [ "deepseek" "xiaomi" "zai" ]
+          && builtins.all (p: !p.enable) (builtins.attrValues hmZero.config.programs.shmulcode.providers);
         disabledOnlyHasNoLaunchers = !(builtins.elem "deepcode" (hmPackageNames hmDisabledOnly));
         storeFails = !(hmTry hmStore.activationPackage.drvPath);
         storeInfixFails = !(hmTry hmStoreInfix.activationPackage.drvPath);
@@ -274,6 +287,11 @@
         duplicateCommandsFail = !(hmTry hmDup.activationPackage.drvPath);
         reservedCommandFails = !(hmTry hmReserved.activationPackage.drvPath);
         agenixRefEvaluates = hmTry hmAgenix.activationPackage.drvPath;
+        anthropicNoKey = !(hmTry hmAnthropicKey.activationPackage.drvPath);
+        extraModelsSonnetFails = !(hmTry (hmExtra [ "sonnet" ]).activationPackage.drvPath);
+        extraModelsClaudeFails = !(hmTry (hmExtra [ "claude-x" ]).activationPackage.drvPath);
+        extraModelsOk = hmTry (hmExtra [ "glm-9" ]).activationPackage.drvPath;
+        typoProviderFails = !(hmTry hmTypo.activationPackage.drvPath);
       };
     in
     {
@@ -827,7 +845,12 @@
               && r.badPathFails
               && r.duplicateCommandsFail
               && r.reservedCommandFails
-              && r.agenixRefEvaluates;
+              && r.agenixRefEvaluates
+              && r.anthropicNoKey
+              && r.extraModelsSonnetFails
+              && r.extraModelsClaudeFails
+              && r.extraModelsOk
+              && r.typoProviderFails;
           in
           if ok
           then pkgs.writeText "hm-module-results" (builtins.toJSON r)

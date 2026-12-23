@@ -32,7 +32,7 @@
               {
                 programs.shmulcode = {
                   enable = true;
-                  instances.probe = { enable = true; envFile = null; };
+                  providers.probe = { enable = true; envFile = null; extraEnv.ANTHROPIC_BASE_URL = "https://probe.test/anthropic"; };
                   gsd.enable = packsOn;
                   rea.enable = packsOn;
                 };

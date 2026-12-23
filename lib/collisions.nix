@@ -39,6 +39,6 @@
       else throw "shmulcode registry: foreign model id/glob collides with a native Claude alias or claude-* id: ${lib.concatStringsSep "; " c}";
 
     # V5 allowlist for host-supplied model ids (Plan 02 extraModels).
-    validModelId = id: builtins.match "[A-Za-z0-9._:\\[\\]-]+" id != null;
+    validModelId = id: builtins.match "[][A-Za-z0-9._:-]+" id != null;
   };
 }

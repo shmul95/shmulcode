@@ -31,7 +31,7 @@
       };
 
       probeInst = {
-        programs.shmulcode.instances.probe = {
+        programs.shmulcode.providers.probe = {
           enable = true;
           envFile = "/run/agenix/probe-env";
           package = stubClaude;
@@ -115,7 +115,7 @@
       smNoMcp = mkHome [ smOn { programs.shmulcode.shmulsidian.mcpConfig = false; } probeInst ];
       smForced = mkHome [ smOn { programs.shmulsidian.enable = lib.mkForce false; } probeInst ];
       smMasterOff = mkHome [ smOn { programs.shmulcode.enable = false; } probeInst ];
-      smOrder = mkHome [ smOn { programs.shmulcode.instances.probe.extraArgs = [ "--x" ]; } probeInst ];
+      smOrder = mkHome [ smOn { programs.shmulcode.providers.probe.extraArgs = [ "--x" ]; } probeInst ];
       smBoth = mkHome [ smOn { programs.shmulcode.rea.enable = true; } probeInst ];
       smNoPackMcp = mkHome [ smOn { programs.shmulsidian.mcpPackage = lib.mkForce null; } probeInst ];
       # standalone factory: the checks.nix shape, packModules = [ ]

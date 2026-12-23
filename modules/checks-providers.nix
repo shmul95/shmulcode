@@ -21,6 +21,7 @@
           echo "HAIKU=''${ANTHROPIC_DEFAULT_HAIKU_MODEL:-}"
           echo "SUB=''${CLAUDE_CODE_SUBAGENT_MODEL:-}"
           echo "KEYLEN=''${#ANTHROPIC_API_KEY}"
+          echo "KEYVAL=''${ANTHROPIC_API_KEY:-}"
         '';
       };
 
@@ -40,20 +41,20 @@
             programs.shmulcode = {
               common.models.subagent = "common-sub";
               common.settings.outputStyle = "Explanatory";
-              instances = {
-                zcode = {
+              providers = {
+                zai = {
                   enable = true;
                   keyFile = "/tmp/shmulcode-check-zkey";
                   settings.availableModels = [ "sonnet" ];
                   usage.headers = { bigmodel-organization = "org-x"; bigmodel-project = "proj-x"; };
                   package = stub;
                 };
-                deepcode = {
+                deepseek = {
                   enable = true;
                   keyFile = "/tmp/shmulcode-check-dkey";
                   package = stub;
                 };
-                mimocode = {
+                xiaomi = {
                   enable = true;
                   keyFile = "/tmp/shmulcode-check-mkey";
                   package = stub;
@@ -63,6 +64,47 @@
           }
         ];
       };
+
+      # Second config: REG-06 tier override, extraModels, D-04 shared key file,
+      # catalog JSON. Shares one key file between zai and deepseek.
+      home2 = inputs.home-manager.lib.homeManagerConfiguration {
+        inherit pkgs;
+        modules = [
+          {
+            home.username = "shmulcode-prov-test";
+            home.homeDirectory = "/home/shmulcode-prov-test";
+            home.stateVersion = "26.11";
+            programs.man.enable = false;
+            xdg.mime.enable = false;
+            manual.manpages.enable = false;
+          }
+          hmModule
+          {
+            programs.shmulcode.providers = {
+              zai = {
+                enable = true;
+                keyFile = "/tmp/shmulcode-check-shared";
+                models.opus = "glm-5.1";
+                extraModels = [ "glm-9" ];
+                package = stub;
+              };
+              deepseek = {
+                enable = true;
+                keyFile = "/tmp/shmulcode-check-shared";
+                package = stub;
+              };
+              xiaomi = {
+                enable = true;
+                keyFile = "/tmp/shmulcode-check-leak";
+                requiredVars = [ "NOPE_NOT_SET" ];
+                package = stub;
+              };
+            };
+          }
+        ];
+      };
+      pkgNamed2 = n: lib.findFirst (p: (p.name or "") == n) (throw "no package ${n}") home2.config.home.packages;
+      catalogFile = home2.config.programs.shmulcode.catalog;
 
       pkgNamed = n: lib.findFirst (p: (p.name or "") == n) (throw "no package ${n}") home.config.home.packages;
       um = home.config.programs.shmulcode.usage;
@@ -79,8 +121,10 @@
           res="$(${lib.getExe (pkgNamed "zcode")} hello)"
           echo "$res"
           grep -qx 'BASE=https://open.bigmodel.cn/api/anthropic' <<<"$res"
-          grep -qx 'OPUS=glm-5.1' <<<"$res"
+          grep -qx 'OPUS=glm-5.4' <<<"$res"
+          grep -qx 'SONNET=glm-5.3-flash' <<<"$res"
           grep -qx 'HAIKU=glm-4.5-air' <<<"$res"
+          grep -qx 'KEYVAL=sk-zzzzzzzz' <<<"$res"
           grep -qx 'SUB=common-sub' <<<"$res"
           grep -qx 'KEYLEN=11' <<<"$res"
           s="$(sed -n 's/^ARGV: --settings \([^ ]*\) hello$/\1/p' <<<"$res")"
@@ -88,22 +132,57 @@
           jq -e '.outputStyle == "Explanatory" and .availableModels == ["sonnet"] and (has("model") | not)' "$s"
 
           res="$(${lib.getExe (pkgNamed "deepcode")})"
+          grep -qx 'KEYVAL=rawkey-dddd' <<<"$res"
+          grep -qxF 'OPUS=deepseek-v4-pro[1m]' <<<"$res"
+          grep -qxF 'SONNET=deepseek-flash[1m]' <<<"$res"
+          grep -qxF 'HAIKU=deepseek-flash' <<<"$res"
           grep -qx 'BASE=https://api.deepseek.com/anthropic' <<<"$res"
           grep -qx 'KEYLEN=11' <<<"$res"
           s="$(sed -n 's/^ARGV: --settings \([^ ]*\)$/\1/p' <<<"$res")"
           jq -e '.model == "deepseek-flash[1m]"' "$s"
 
+          res="$(${lib.getExe (pkgNamed "mimocode")})"
+          grep -qx 'HAIKU=mimo-v2.6-flash' <<<"$res"
+          s="$(sed -n 's/^ARGV: --settings \([^ ]*\)$/\1/p' <<<"$res")"
+          jq -e '.model == "mimo-v2.6-pro"' "$s"
+
           # Public values only in the store: the key never appears in any launcher.
           ! grep -rl 'sk-zzzzzzzz\|rawkey-dddd' ${pkgNamed "zcode"} ${pkgNamed "deepcode"} >/dev/null
 
           # Usage manifest: providers with a usage block and a key path only.
-          jq -e '.providers.zcode.usage.kind == "glm-quota"
-                 and .providers.deepcode.usage.kind == "deepseek-balance"
-                 and .providers.zcode.keyFile == "/tmp/shmulcode-check-zkey"
-                 and .providers.zcode.usage.headers["bigmodel-project"] == "proj-x"
-                 and .providers.zcode.usage.label == "GL"
-                 and (.providers | has("mimocode") | not)' ${um.manifest}
+          jq -e '.providers.zai.usage.kind == "glm-quota"
+                 and .providers.deepseek.usage.kind == "deepseek-balance"
+                 and .providers.zai.keyFile == "/tmp/shmulcode-check-zkey"
+                 and .providers.zai.usage.headers["bigmodel-project"] == "proj-x"
+                 and .providers.zai.usage.label == "GL"
+                 and (.providers | has("xiaomi") | not)' ${um.manifest}
           ! grep -q 'sk-zzzzzzzz' ${um.manifest}
+
+          # REG-06 + D-04: second config. One shared key file serves two providers.
+          printf 'ANTHROPIC_API_KEY=akey\nDEEPSEEK_API_KEY=dkey\nZAI_API_KEY=zkey\n' > /tmp/shmulcode-check-shared
+          printf 'sk-leakcanary\n' > /tmp/shmulcode-check-leak
+          chmod 600 /tmp/shmulcode-check-*
+          res="$(${lib.getExe (pkgNamed2 "zcode")})"
+          grep -qx 'OPUS=glm-5.1' <<<"$res"                 # host override wins (REG-06)
+          grep -qx 'SONNET=glm-5.3-flash' <<<"$res"         # untouched tiers keep registry values
+          grep -qx 'HAIKU=glm-4.5-air' <<<"$res"
+          grep -qx 'KEYVAL=zkey' <<<"$res"
+          res="$(${lib.getExe (pkgNamed2 "deepcode")})"
+          grep -qx 'KEYVAL=dkey' <<<"$res"
+          grep -qxF 'OPUS=deepseek-v4-pro[1m]' <<<"$res"
+          # a missing-variable failure never echoes the key value
+          set +e; err="$(${lib.getExe (pkgNamed2 "mimocode")} 2>&1 >/dev/null)"; rc=$?; set -e
+          [ "$rc" -eq 78 ] || { echo "expected exit 78, got $rc"; exit 1; }
+          grep -q 'NOPE_NOT_SET' <<<"$err"
+          ! grep -q 'sk-leakcanary' <<<"$err"
+
+          # Catalog JSON: public data only, extraModels merged, no key path.
+          jq -e '.version == 1
+                 and (.providers.zai.models | map(.id) | index("glm-5.4") != null)
+                 and (.providers.zai.models | map(.id) | index("glm-9") != null)
+                 and .providers.zai.tiers.opus == "glm-5.1"
+                 and (.providers.deepseek.models | map(select(.id == "deepseek-v4-pro")) | .[0].oneM == true)' ${catalogFile}
+          ! grep -q 'shmulcode-check' ${catalogFile}
           touch $out
         '';
 

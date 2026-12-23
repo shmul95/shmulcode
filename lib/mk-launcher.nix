@@ -1,5 +1,10 @@
 # mkLauncher: the single parameterized launcher builder.
 #
+# Frozen exit-code table (D-20, see docs/EXIT-CODES.md):
+#   0  passthrough (claude's own code via exec)   64 usage (admin command)
+#   65 unknown model, 66 ambiguous model (reserved; emitted from Phase 16)
+#   73 init cannot create (admin command)         78 config/credentials
+#
 # Shape of `requiredVars` (CORE-01 / ENV-05):
 #   - A plain string means "this variable must be non-empty".
 #   - A list of strings means "at least one of these must be non-empty".
@@ -26,6 +31,10 @@
 # non-secret value comes from extraEnv / settings, the secret from keyFile.
 , keyFile ? null
 , keyVar ? "ANTHROPIC_API_KEY"
+# keyLookupVar: when non-null, a `keyLookupVar=` line is looked up FIRST (a key
+# file shared by several providers), then `keyVar=`, then the raw first line.
+# The value is always exported as `keyVar` (D-04).
+, keyLookupVar ? null
 }:
 let
   lib = pkgs.lib;
@@ -171,6 +180,7 @@ pkgs.writeShellApplication {
       echo "${name}: warning: $key_file is group/world-accessible (mode $__kmode); chmod 600" >&2
     fi
     __kline=""
+    __kauth=""
     __kfirst=""
     while IFS= read -r __kl || [ -n "$__kl" ]; do
       case "$__kl" in "#"*) continue ;; esac
@@ -178,10 +188,12 @@ pkgs.writeShellApplication {
       [ -n "$__kfirst" ] || __kfirst="$__kl"
       __kt="''${__kl#export }"
       case "$__kt" in
-        "${keyVar}="*) __kline="''${__kt#${keyVar}=}"; break ;;
+        ${lib.optionalString (keyLookupVar != null) "\"${keyLookupVar}=\"*) __kline=\"\${__kt#${keyLookupVar}=}\"; break ;;"}
+        "${keyVar}="*) [ -n "$__kauth" ] || __kauth="''${__kt#${keyVar}=}" ;;
       esac
     done < "$key_file"
-    # No VAR= line: the first non-comment line is the raw key.
+    # Order: lookup var, then authVar, then the raw first non-comment line.
+    [ -n "$__kline" ] || __kline="$__kauth"
     [ -n "$__kline" ] || __kline="$__kfirst"
     __kline="''${__kline%\"}"; __kline="''${__kline#\"}"
     __kline="''${__kline%\'}"; __kline="''${__kline#\'}"
@@ -190,7 +202,7 @@ pkgs.writeShellApplication {
       exit 78
     fi
     export ${keyVar}="$__kline"
-    unset __kl __kline __kfirst __kt __kmode
+    unset __kl __kline __kfirst __kt __kmode __kauth
     if [ -n "''${SHMULCODE_DEBUG:-}" ]; then
       echo "${name}: debug: key loaded from $key_file into ${keyVar}" >&2
     fi

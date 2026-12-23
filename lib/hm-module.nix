@@ -20,7 +20,6 @@
 let
   mkLauncher = import ./mk-launcher.nix;
   resolver = import ./resolve-env-file.nix { inherit lib; };
-  instanceData = import ../modules/_instances.nix;
 
   cfg = config.programs.shmulcode;
   system = pkgs.stdenv.hostPlatform.system;
@@ -41,7 +40,7 @@ let
   defaultPackage =
     if flakePkgs == null
     then throw
-      "shmulcode: no flake-pinned claude-code for system \"${system}\"; supported: ${lib.concatStringsSep ", " supportedSystems}. Override programs.shmulcode.instances.<name>.package with a claude-code derivation for this system."
+      "shmulcode: no flake-pinned claude-code for system \"${system}\"; supported: ${lib.concatStringsSep ", " supportedSystems}. Override programs.shmulcode.providers.<id>.package with a claude-code derivation for this system."
     else flakePkgs.claude-code;
 
   # Input-validation gates. Every value below is interpolated into generated
@@ -54,9 +53,10 @@ let
   pathSafe = p: builtins.match "[A-Za-z0-9_./+{}$:@-]+" p != null;
   flatVars = vs: lib.concatMap (v: if builtins.isList v then v else [ v ]) vs;
 
-  instanceNames = builtins.attrNames cfg.instances;
-  instanceValues = builtins.attrValues cfg.instances;
-  enabled = lib.filterAttrs (_: i: i.enable) cfg.instances;
+  instanceNames = builtins.attrNames cfg.providers;
+  instanceValues = builtins.attrValues cfg.providers;
+  # anthropic (native subscription) is never a launcher (D-05).
+  enabled = lib.filterAttrs (n: i: i.enable && nativeOf n == null) cfg.providers;
   enabledValues = builtins.attrValues enabled;
 
   # ---- provider registry + common selector (providers/*.nix) ----
@@ -77,8 +77,9 @@ let
         }.${slot};
     });
   jsonType = (pkgs.formats.json { }).type;
-  providerOf = instanceName: i:
-    registry.${if i.provider != null then i.provider else instanceName} or null;
+  providerOf = id: _i: registry.${id} or null;
+  nativeOf = id: (registry.${id} or { native = null; }).native;
+  defaultCommandOf = id: registry.${id}.command or id;
 
   # Model selector. Precedence per slot: instance > provider > common.
   modelSlots = [ "default" "opus" "sonnet" "haiku" "subagent" ];
@@ -149,15 +150,34 @@ let
   });
   usagePkgs = import ./usage-package.nix { inherit pkgs; manifest = usageManifest; };
 
+  # ---- catalog JSON (public data only; Phase 16 + scripts/probe-models.sh input) ----
+  collisions = (import ./collisions.nix { inherit lib; }).mk registry.anthropic.native;
+  baseCatalog = import ./catalog.nix { inherit lib registry; };
+  toEntry = e: { id = lib.removeSuffix "[1m]" e; oneM = lib.hasSuffix "[1m]" e; };
+  catalogData = baseCatalog // {
+    providers = lib.mapAttrs
+      (id: cp:
+        let i = cfg.providers.${id} or null;
+        in if i == null || !i.enable then cp
+        else cp // {
+          tiers = lib.genAttrs modelSlots (slot: pick slot id i);
+          models = cp.models ++ map toEntry i.extraModels;
+        })
+      baseCatalog.providers;
+  };
+  catalogFile = pkgs.writeText "shmulcode-catalog.json" (builtins.toJSON catalogData);
+
   launchers = lib.mapAttrs
     (instanceName: i:
       mkLauncher {
         inherit pkgs;
         name = i.command;          # binary name + meta.mainProgram
-        envName = instanceName;    # XDG/HOME segment, error labels, init hint
+        envName = defaultCommandOf instanceName;    # XDG/HOME segment, error labels, init hint (registry command, so ~/.config/zcode/env is not orphaned)
         envFile = i.envFile;
         keyFile = i.keyFile;
         keyVar = let p = providerOf instanceName i; in if p != null then p.authVar else "ANTHROPIC_API_KEY";
+        # D-04: look up `<keyVar>=` first (shared key file), export as authVar
+        keyLookupVar = let p = providerOf instanceName i; in if p != null then p.keyVar else null;
         requiredVars = i.requiredVars;
         # explicit extraEnv wins over registry-derived values
         extraEnv = providerEnv instanceName i // i.extraEnv;
@@ -187,7 +207,7 @@ in
       default = true;
       description = ''
         Master switch for the shmulcode Home Manager module. It is inert until
-        at least one `programs.shmulcode.instances.<name>.enable` is true.
+        at least one `programs.shmulcode.providers.<id>.enable` is true.
       '';
     };
 
@@ -245,7 +265,13 @@ in
       };
     };
 
-    instances = lib.mkOption {
+    catalog = lib.mkOption {
+      type = lib.types.package;
+      readOnly = true;
+      description = "Store JSON (shmulcode-catalog.json): per-provider tiers, curated models (+ extraModels) and globs. PUBLIC data only, no key paths. Phase 16 and scripts/probe-models.sh consume it.";
+    };
+
+    providers = lib.mkOption {
       type = lib.types.attrsOf (lib.types.submodule ({ name, ... }: {
         options = {
           enable = lib.mkOption {
@@ -269,14 +295,11 @@ in
             '';
           };
 
-          provider = lib.mkOption {
-            type = lib.types.nullOr lib.types.str;
-            default = null;
-            description = ''
-              Registry entry (providers/<name>.nix) whose public defaults this
-              instance uses: base URL, model selector, settings, usage source.
-              `null` means "the entry named like the instance, if there is one".
-            '';
+          extraModels = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            default = [ ];
+            example = [ "glm-9" ];
+            description = "Exact model ids added to this provider's catalog for names the globs miss. Collision-checked against native Claude ids (REG-05). A trailing `[1m]` marks a 1M-context variant.";
           };
 
           keyFile = lib.mkOption {
@@ -319,11 +342,12 @@ in
 
           command = lib.mkOption {
             type = lib.types.str;
-            default = name;
+            default = defaultCommandOf name;
             description = ''
-              Binary name for this launcher (defaults to the instance name).
-              The env-file resolution path, error labels, and init hint keep
-              using the instance name, so a rename cannot orphan the env file.
+              Binary name for this launcher (defaults to the registry command,
+              e.g. zai -> zcode, else the provider id). The env-file resolution
+              path, error labels, and init hint keep using the registry command,
+              so a rename cannot orphan the env file.
             '';
           };
 
@@ -373,10 +397,11 @@ in
       # user defines ANY instance (Pitfall 1: module-system priority filtering),
       # so the built-in ergonomics come from the submodule defaults above, not
       # from this attrset. Never rely on this merging with user definitions.
-      default = lib.mapAttrs (_: _: { enable = false; }) instanceData;
+      default = lib.mapAttrs (_: _: { enable = false; })
+        (lib.filterAttrs (_: p: p.native == null) registry);
       description = ''
-        Per-instance launchers. Built-in names (mimocode, deepcode, grokcode, zcode)
-        are discoverable defaults with `enable = false`; enabling is explicit.
+        Per-provider launchers, keyed by registry id (zai, deepseek, xiaomi) or an
+        ad-hoc id. Registry ids are discoverable defaults with `enable = false`; enabling is explicit.
         Defining one instance replaces this default attrset, so the per-instance
         submodule defaults (command, requiredVars, package) fill the rest.
       '';
@@ -384,6 +409,8 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    programs.shmulcode.catalog = catalogFile;
+
     programs.shmulcode.usage = {
       manifest = usageManifest;
       refresh = usagePkgs.refresh;
@@ -433,12 +460,6 @@ in
         message = "programs.shmulcode: settings.env is baked into the Nix store and must not hold credentials — use keyFile";
       }
       {
-        assertion = builtins.all
-          (n: cfg.instances.${n}.provider == null || registry ? ${cfg.instances.${n}.provider})
-          instanceNames;
-        message = "programs.shmulcode: instances.<n>.provider must name a file in providers/ (${lib.concatStringsSep ", " (builtins.attrNames registry)})";
-      }
-      {
         # WR-04: an empty any-of group renders invalid bash (`if ; then`).
         assertion = builtins.all
           (i: builtins.all
@@ -448,6 +469,26 @@ in
         message = "programs.shmulcode: requiredVars any-of groups must not be empty lists";
       }
       {
+        assertion = builtins.all (n: !(enabled ? ${n}) || varSafe (registry.${n}.keyVar or "ANTHROPIC_API_KEY")) instanceNames;
+        message = "programs.shmulcode: registry keyVar must be a shell variable name";
+      }
+      {
+        assertion = builtins.all
+          (n: builtins.all (e: collisions.validModelId e && !(collisions.idCollides e)) cfg.providers.${n}.extraModels)
+          instanceNames;
+        message = "programs.shmulcode: providers.<id>.extraModels entries must be valid model ids that do not collide with native Claude aliases or claude-* ids (offenders: ${lib.concatStringsSep ", " (lib.concatMap (n: map (e: "${n}:${e}") (builtins.filter (e: !(collisions.validModelId e) || collisions.idCollides e) cfg.providers.${n}.extraModels)) instanceNames)})";
+      }
+      {
+        assertion = let a = cfg.providers.anthropic or null; in a == null || (a.keyFile == null && a.envFile == null);
+        message = "programs.shmulcode: anthropic is subscription-only: no keyFile/envFile";
+      }
+      {
+        assertion = builtins.all
+          (n: registry ? ${n} || enabled.${n}.envFile != null || enabled.${n}.keyFile != null || (enabled.${n}.extraEnv ? ANTHROPIC_BASE_URL))
+          (builtins.attrNames enabled);
+        message = "programs.shmulcode: provider \"${lib.concatStringsSep ", " (builtins.filter (n: !(registry ? ${n}) && enabled.${n}.envFile == null && enabled.${n}.keyFile == null && !(enabled.${n}.extraEnv ? ANTHROPIC_BASE_URL)) (builtins.attrNames enabled))}\" is not in the registry (${lib.concatStringsSep ", " (builtins.attrNames registry)}); set envFile, keyFile, or extraEnv.ANTHROPIC_BASE_URL";
+      }
+      {
         assertion = builtins.all
           (i: i.envFile == null || i.envFile != "")
           instanceValues;
@@ -455,7 +496,7 @@ in
       }
       {
         assertion = builtins.all
-          (n: nameSafe n && nameSafe cfg.instances.${n}.command)
+          (n: nameSafe n && nameSafe cfg.providers.${n}.command)
           instanceNames;
         message = "programs.shmulcode: instance names and command must match [A-Za-z0-9][A-Za-z0-9._-]*";
       }
