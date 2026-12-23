@@ -61,6 +61,7 @@ let
 
   # ---- provider registry + common selector (providers/*.nix) ----
   registry = import ./providers.nix { inherit lib; };
+  autoDefaults = import ./auto-defaults.nix;
 
   # One option per model-selector slot; null = "not set at this level".
   modelsOptions = lib.genAttrs [ "default" "opus" "sonnet" "haiku" "subagent" ] (slot:
@@ -183,7 +184,11 @@ let
         catalog = p.catalog ++ map toEntry i.extraModels;
       })
     registry;
-  providerTableData = import ./provider-table.nix { inherit lib; registry = mergedRegistry; };
+  providerTableData = import ./provider-table.nix {
+    inherit lib;
+    registry = mergedRegistry;
+    auto = { chain = cfg.auto.chain; thresholds = cfg.auto.thresholds; };
+  };
   providerTableFile = pkgs.writeText "shmulcode-provider-table.json" (builtins.toJSON providerTableData);
 
   launchers = lib.mapAttrs
@@ -281,6 +286,35 @@ in
         type = lib.types.package;
         readOnly = true;
         description = "`shmulcode-statusline`: `statusLine.command = \"<pkg>/bin/shmulcode-statusline <existing command>\"`.";
+      };
+    };
+
+    auto = {
+      chain = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = autoDefaults.chain;
+        description = ''
+          `--model auto` provider chain, in preference order: the first provider
+          that has credentials and is under its thresholds wins. Ids are registry
+          ids (anthropic, zai, deepseek, xiaomi). `anthropic` is the subscription
+          and is always usable; the others need a keyFile/envFile. A subscriber
+          without Claude usage data is treated as OK; drop `anthropic` from the
+          chain if you have no subscription. When every provider is over its
+          threshold the last credentialed one is used with a stderr notice.
+          Setting this REPLACES the default list. An explicitly set chain may
+          only name providers that are enabled here (or anthropic).
+        '';
+      };
+      thresholds = lib.mkOption {
+        type = lib.types.attrsOf (lib.types.ints.between 1 100);
+        default = autoDefaults.thresholds;
+        description = ''
+          Usage window name -> percent. A provider is over when any window it
+          reports with that name has pct >= the threshold (OK iff pct < threshold).
+          Windows without a threshold are ignored. Defining this option REPLACES
+          the default attrset (it does not merge): set both "5h" and "7d" if you
+          want both.
+        '';
       };
     };
 
@@ -560,6 +594,29 @@ in
           (i: !(builtins.elem i.command [ "claude" "shmulcode" "default" ]))
           instanceValues;
         message = "programs.shmulcode: command must not be a reserved name (claude, shmulcode, default)";
+      }
+      {
+        assertion = cfg.auto.chain != [ ];
+        message = "programs.shmulcode.auto.chain must not be empty";
+      }
+      {
+        assertion = builtins.length cfg.auto.chain == builtins.length (lib.unique cfg.auto.chain);
+        message = "programs.shmulcode.auto.chain must not contain duplicates";
+      }
+      {
+        assertion = builtins.all (id: registry ? ${id}) cfg.auto.chain;
+        message = "programs.shmulcode.auto.chain: unknown provider id(s) \"${lib.concatStringsSep ", " (builtins.filter (id: !(registry ? ${id})) cfg.auto.chain)}\"; known ids: ${lib.concatStringsSep ", " (builtins.attrNames registry)}";
+      }
+      {
+        # D-19 "enabled" rule, enforced for an EXPLICITLY set chain only (D-30):
+        # the default chain names zai and deepseek, which most hosts do not enable,
+        # so enforcing it there would break every existing home. The runtime stays
+        # safe either way: a non-enabled provider has no credential pair, so the
+        # resolver reports it "no credentials" and skips it. anthropic is native
+        # (never in `enabled`), hence the nativeOf special case.
+        assertion = options.programs.shmulcode.auto.chain.highestPrio >= 1500  # mkOptionDefault: nothing set explicitly
+          || builtins.all (id: nativeOf id != null || enabled ? ${id}) cfg.auto.chain;
+        message = "programs.shmulcode.auto.chain names provider(s) that are not enabled: \"${lib.concatStringsSep ", " (builtins.filter (id: nativeOf id == null && !(enabled ? ${id})) cfg.auto.chain)}\"; enable them under programs.shmulcode.providers.<id>.enable or remove them from the chain";
       }
     ];
   };
