@@ -8,7 +8,7 @@ usage_cache_file() {
 	if [[ -n "${SHMULCODE_USAGE_CACHE:-}" ]]; then
 		printf '%s' "$SHMULCODE_USAGE_CACHE"
 	else
-		printf '%s/shmulcode-usage-%s.json' "${XDG_RUNTIME_DIR:-/tmp}" "$(id -u)"
+		printf '%s/shmulcode-usage-%s.json' "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" "$(id -u)"
 	fi
 }
 
