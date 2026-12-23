@@ -126,6 +126,9 @@
     { name = "res-41 newline in unknown model -> 65 one line"; request = { model = "a\nb"; provider = null; }; expect = { ok = false; code = 65; message_contains = [ "'a b'" ]; }; }
     { name = "res-42 newline in provider -> 64 one line"; request = { model = null; provider = "bo\ngus"; }; expect = { ok = false; code = 64; message_contains = [ "'bo gus'" ]; }; }
     { name = "res-43 CR in model warning stays one line"; request = { model = "x\ry"; provider = "zai"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "zai"; model = "x\ry"; tier = null; native = false; warning = "shmulcode: model 'x y' is not in the zai catalog — passing it through unverified"; auto = false; }; }; }
+    # IN-06: a bare prefix is not a native claude-* id
+    { name = "res-44 bare claude- -> 65"; request = { model = "claude-"; provider = null; }; expect = { ok = false; code = 65; message_contains = [ "'claude-'" ]; }; }
+    { name = "res-45 bare claude- under anthropic warns"; request = { model = "claude-"; provider = "anthropic"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "anthropic"; model = "claude-"; tier = null; native = true; warning = "shmulcode: model 'claude-' is not a known anthropic model — passing it through unverified"; auto = false; }; }; }
   ];
 
   # Synthetic two-provider overlap: proves exit 66 without touching real data

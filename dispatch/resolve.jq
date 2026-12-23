@@ -54,7 +54,11 @@ $table[0] as $tab
 | $tab.native as $nat
 | ($tab.providers | to_entries | map(.key) | sort) as $known
 | ($model != null and (($model | stripOneM) as $b | ($nat.aliases | index($b)) != null)) as $isAlias
-| ($model != null and (($model | stripOneM) | startswith($nat.prefix))) as $isClaudeId
+# IN-06: a native id needs at least one char after the prefix — a bare
+# "claude-" is not a model id. (lib/collisions.nix stays conservative and
+# still rejects any foreign id starting with the prefix.)
+| ($model != null and (($model | stripOneM)
+    | startswith($nat.prefix) and length > ($nat.prefix | length))) as $isClaudeId
 | (if $model == null then null
    else (["default","opus","sonnet","haiku"] | map(select(. == ($model | stripOneM))) | .[0])
    end) as $slot
