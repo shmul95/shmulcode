@@ -74,7 +74,7 @@ mimocode                             # TUI opens; Ctrl-C returns cleanly
 
 ## v2.0 provider ids
 
-`programs.shmulcode.instances` is gone (breaking, accepted: no third-party
+The old `instances` option is gone (breaking, accepted: no third-party
 users). Use `programs.shmulcode.providers.<id>`, keyed by registry provider id
 (`providers/<id>.nix`).
 
