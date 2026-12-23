@@ -1,0 +1,137 @@
+# tests/resolver-cases.nix — Phase 16 resolver + argv fixtures (tests as data).
+# Imported by modules/checks-resolver.nix only (import-tree does not scan
+# tests/). Hand-written literals against the CURRENT registry values —
+# fixtures, not live reads: a registry change must update these deliberately,
+# so a vacuous pass can never hide (CR-03).
+#
+# expect shapes:
+#   argv case:      { name, argv, expect = { model, provider, passthrough } }
+#                  or { name, argv, expect = { error = { code, message_contains } } }
+#   resolve case:  { name, request, expect = { ok = true; record = {...}; } }
+#                  or { name, request, expect = { ok = false; code; message_contains; } }
+#   record is the FULL v1 decision record, exact-match.
+{
+  argv = [
+    { name = "argv-01 bare"; argv = [ ]; expect = { model = null; provider = null; passthrough = [ ]; }; }
+    { name = "argv-02 prompt only"; argv = [ "-p" "fix the bug" ]; expect = { model = null; provider = null; passthrough = [ "-p" "fix the bug" ]; }; }
+    { name = "argv-03 --model x"; argv = [ "--model" "glm-5.4" ]; expect = { model = "glm-5.4"; provider = null; passthrough = [ ]; }; }
+    { name = "argv-04 --model=x"; argv = [ "--model=glm-5.4" ]; expect = { model = "glm-5.4"; provider = null; passthrough = [ ]; }; }
+    { name = "argv-05 --model plus args"; argv = [ "--model" "glm-5.4" "-p" "hi there" ]; expect = { model = "glm-5.4"; provider = null; passthrough = [ "-p" "hi there" ]; }; }
+    { name = "argv-06 --provider alone"; argv = [ "--provider" "zai" ]; expect = { model = null; provider = "zai"; passthrough = [ ]; }; }
+    { name = "argv-07 both = form"; argv = [ "--provider=zai" "--model" "glm-5.1" ]; expect = { model = "glm-5.1"; provider = "zai"; passthrough = [ ]; }; }
+    { name = "argv-08 both, model first"; argv = [ "--model" "glm-5.4" "--provider" "zai" ]; expect = { model = "glm-5.4"; provider = "zai"; passthrough = [ ]; }; }
+    { name = "argv-09 -- stops scan"; argv = [ "--" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "--" "--model" "glm-5.4" ]; }; }
+    { name = "argv-10 tokens after --"; argv = [ "--model" "glm-5.4" "--" "--model" "foo" ]; expect = { model = "glm-5.4"; provider = null; passthrough = [ "--" "--model" "foo" ]; }; }
+    { name = "argv-11 subcommand mcp"; argv = [ "mcp" "list" ]; expect = { model = null; provider = null; passthrough = [ "mcp" "list" ]; }; }
+    { name = "argv-12 subcommand never scanned"; argv = [ "mcp" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "mcp" "--model" "glm-5.4" ]; }; }
+    { name = "argv-13 subcommand config"; argv = [ "config" "set" "theme" "dark" ]; expect = { model = null; provider = null; passthrough = [ "config" "set" "theme" "dark" ]; }; }
+    { name = "argv-14 subcommand update"; argv = [ "update" ]; expect = { model = null; provider = null; passthrough = [ "update" ]; }; }
+    { name = "argv-15 subcommand doctor"; argv = [ "doctor" ]; expect = { model = null; provider = null; passthrough = [ "doctor" ]; }; }
+    { name = "argv-16 subcommand install"; argv = [ "install" ]; expect = { model = null; provider = null; passthrough = [ "install" ]; }; }
+    { name = "argv-17 subcommand setup-token"; argv = [ "setup-token" ]; expect = { model = null; provider = null; passthrough = [ "setup-token" ]; }; }
+    { name = "argv-18 fail-open unknown word"; argv = [ "notacommand" "--model" "x" ]; expect = { model = "x"; provider = null; passthrough = [ "notacommand" ]; }; }
+    { name = "argv-19 --modelfoo not a token"; argv = [ "--modelfoo" "x" ]; expect = { model = null; provider = null; passthrough = [ "--modelfoo" "x" ]; }; }
+    { name = "argv-20 --modelx not a token"; argv = [ "--modelx" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "--modelx" "glm-5.4" ]; }; }
+    { name = "argv-21 last --model wins"; argv = [ "--model" "glm-5.4" "--model" "glm-5.1" ]; expect = { model = "glm-5.1"; provider = null; passthrough = [ ]; }; }
+    { name = "argv-22 last --provider wins"; argv = [ "--provider" "zai" "--provider" "deepseek" ]; expect = { model = null; provider = "deepseek"; passthrough = [ ]; }; }
+    { name = "argv-23 --model missing value"; argv = [ "--model" ]; expect = { error = { code = 64; message_contains = [ "--model" "needs a value" ]; }; }; }
+    { name = "argv-24 --model= empty"; argv = [ "--model=" ]; expect = { error = { code = 64; message_contains = [ "--model" ]; }; }; }
+    { name = "argv-25 --provider missing value"; argv = [ "--provider" ]; expect = { error = { code = 64; message_contains = [ "--provider" "needs a value" ]; }; }; }
+    { name = "argv-26 --provider= empty"; argv = [ "--provider=" ]; expect = { error = { code = 64; message_contains = [ "--provider" ]; }; }; }
+    { name = "argv-27 value is a token"; argv = [ "--model" "--provider" "zai" ]; expect = { error = { code = 64; message_contains = [ "--model" "needs a value" ]; }; }; }
+    { name = "argv-28 value is --"; argv = [ "--model" "--" "x" ]; expect = { error = { code = 64; message_contains = [ "--model" "needs a value" ]; }; }; }
+    { name = "argv-29 unknown flag not consumed"; argv = [ "--foo" "--model" "glm-5.4" ]; expect = { model = "glm-5.4"; provider = null; passthrough = [ "--foo" ]; }; }
+    { name = "argv-30 accepted misread"; argv = [ "--prompt" "--model" "x" ]; expect = { model = "x"; provider = null; passthrough = [ "--prompt" ]; }; }
+    { name = "argv-31 claude id passes"; argv = [ "--model" "claude-opus-9" "--verbose" ]; expect = { model = "claude-opus-9"; provider = null; passthrough = [ "--verbose" ]; }; }
+    { name = "argv-32 [1m] suffix intact"; argv = [ "--model" "opus[1m]" "-c" ]; expect = { model = "opus[1m]"; provider = null; passthrough = [ "-c" ]; }; }
+    { name = "argv-33 = form then --"; argv = [ "--provider=zai" "--" "--model" "glm-5.4" ]; expect = { model = null; provider = "zai"; passthrough = [ "--" "--model" "glm-5.4" ]; }; }
+    { name = "argv-34 order preserved"; argv = [ "--settings" "foo.json" "--model" "glm-5.4" "-c" ]; expect = { model = "glm-5.4"; provider = null; passthrough = [ "--settings" "foo.json" "-c" ]; }; }
+    { name = "argv-35 trailing -- kept"; argv = [ "--model" "opus" "--" ]; expect = { model = "opus"; provider = null; passthrough = [ "--" ]; }; }
+  ];
+
+  resolve = [
+    { name = "res-01 native opus"; request = { model = "opus"; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = "anthropic"; model = "opus"; tier = "opus"; native = true; warning = null; auto = false; }; }; }
+    { name = "res-02 native opus[1m]"; request = { model = "opus[1m]"; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = "anthropic"; model = "opus[1m]"; tier = "opus"; native = true; warning = null; auto = false; }; }; }
+    { name = "res-03 native default"; request = { model = "default"; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = "anthropic"; model = "default"; tier = "default"; native = true; warning = null; auto = false; }; }; }
+    { name = "res-04 native best (non-slot)"; request = { model = "best"; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = "anthropic"; model = "best"; tier = null; native = true; warning = null; auto = false; }; }; }
+    { name = "res-05 native fable"; request = { model = "fable"; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = "anthropic"; model = "fable"; tier = null; native = true; warning = null; auto = false; }; }; }
+    { name = "res-06 claude-* id"; request = { model = "claude-opus-9"; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = "anthropic"; model = "claude-opus-9"; tier = null; native = true; warning = null; auto = false; }; }; }
+    { name = "res-07 claude-* with [1m]"; request = { model = "claude-3-7-haiku[1m]"; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = "anthropic"; model = "claude-3-7-haiku[1m]"; tier = null; native = true; warning = null; auto = false; }; }; }
+    { name = "res-08 zai catalog hit"; request = { model = "glm-5.4"; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = "zai"; model = "glm-5.4"; tier = null; native = false; warning = null; auto = false; }; }; }
+    { name = "res-09 zai glob hit"; request = { model = "glm-9.9"; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = "zai"; model = "glm-9.9"; tier = null; native = false; warning = null; auto = false; }; }; }
+    { name = "res-10 [1m] stripped for match, passed as typed"; request = { model = "glm-5.4[1m]"; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = "zai"; model = "glm-5.4[1m]"; tier = null; native = false; warning = null; auto = false; }; }; }
+    { name = "res-11 deepseek stripped match"; request = { model = "deepseek-v4-pro"; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = "deepseek"; model = "deepseek-v4-pro"; tier = null; native = false; warning = null; auto = false; }; }; }
+    { name = "res-12 deepseek [1m] as typed"; request = { model = "deepseek-flash[1m]"; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = "deepseek"; model = "deepseek-flash[1m]"; tier = null; native = false; warning = null; auto = false; }; }; }
+    { name = "res-13 xiaomi catalog"; request = { model = "mimo-v2.6-pro-ultraspeed"; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = "xiaomi"; model = "mimo-v2.6-pro-ultraspeed"; tier = null; native = false; warning = null; auto = false; }; }; }
+    { name = "res-14 xiaomi glob"; request = { model = "mimo-v3.0-ultra"; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = "xiaomi"; model = "mimo-v3.0-ultra"; tier = null; native = false; warning = null; auto = false; }; }; }
+    { name = "res-15 unknown bare id -> 65"; request = { model = "totally-unknown"; provider = null; }; expect = { ok = false; code = 65; message_contains = [ "totally-unknown" ]; }; }
+    { name = "res-16 case-sensitive ids -> 65"; request = { model = "GLM-5.4"; provider = null; }; expect = { ok = false; code = 65; message_contains = [ "GLM-5.4" ]; }; }
+    { name = "res-17 provider zai alone -> opus fallback"; request = { model = null; provider = "zai"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "zai"; model = "glm-5.4"; tier = "opus"; native = false; warning = null; auto = false; }; }; }
+    { name = "res-18 provider deepseek alone -> default"; request = { model = null; provider = "deepseek"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "deepseek"; model = "deepseek-flash[1m]"; tier = "default"; native = false; warning = null; auto = false; }; }; }
+    { name = "res-19 provider xiaomi alone -> default"; request = { model = null; provider = "xiaomi"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "xiaomi"; model = "mimo-v2.6-pro"; tier = "default"; native = false; warning = null; auto = false; }; }; }
+    { name = "res-20 provider anthropic alone -> native"; request = { model = null; provider = "anthropic"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "anthropic"; model = null; tier = null; native = true; warning = null; auto = false; }; }; }
+    { name = "res-21 anthropic + opus -> forced native"; request = { model = "opus"; provider = "anthropic"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "anthropic"; model = "opus"; tier = "opus"; native = true; warning = null; auto = false; }; }; }
+    { name = "res-22 anthropic + claude-* -> native"; request = { model = "claude-opus-9"; provider = "anthropic"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "anthropic"; model = "claude-opus-9"; tier = null; native = true; warning = null; auto = false; }; }; }
+    { name = "res-23 anthropic + foreign id -> warning passthrough"; request = { model = "glm-5.4"; provider = "anthropic"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "anthropic"; model = "glm-5.4"; tier = null; native = true; warning = "shmulcode: model 'glm-5.4' is not a known anthropic model — passing it through unverified"; auto = false; }; }; }
+    { name = "res-24 zai + opus tier"; request = { model = "opus"; provider = "zai"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "zai"; model = "opus"; tier = "opus"; native = false; warning = null; auto = false; }; }; }
+    { name = "res-25 zai + sonnet tier"; request = { model = "sonnet"; provider = "zai"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "zai"; model = "sonnet"; tier = "sonnet"; native = false; warning = null; auto = false; }; }; }
+    { name = "res-26 zai + haiku tier"; request = { model = "haiku"; provider = "zai"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "zai"; model = "haiku"; tier = "haiku"; native = false; warning = null; auto = false; }; }; }
+    { name = "res-27 zai + default -> 64 missing tier"; request = { model = "default"; provider = "zai"; }; expect = { ok = false; code = 64; message_contains = [ "zai" "default" ]; }; }
+    { name = "res-28 zai + best -> 64 non-slot alias"; request = { model = "best"; provider = "zai"; }; expect = { ok = false; code = 64; message_contains = [ "zai" "best" ]; }; }
+    { name = "res-29 zai + own catalog id"; request = { model = "glm-5.4"; provider = "zai"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "zai"; model = "glm-5.4"; tier = null; native = false; warning = null; auto = false; }; }; }
+    { name = "res-30 zai + own glob id"; request = { model = "glm-9.9"; provider = "zai"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "zai"; model = "glm-9.9"; tier = null; native = false; warning = null; auto = false; }; }; }
+    { name = "res-31 zai + other provider's id -> MODEL-07 warning"; request = { model = "mimo-v2.6-pro"; provider = "zai"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "zai"; model = "mimo-v2.6-pro"; tier = null; native = false; warning = "shmulcode: model 'mimo-v2.6-pro' is not in the zai catalog — passing it through unverified"; auto = false; }; }; }
+    { name = "res-32 zai + claude-* -> warning passthrough"; request = { model = "claude-opus-9"; provider = "zai"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "zai"; model = "claude-opus-9"; tier = null; native = false; warning = "shmulcode: 'claude-opus-9' is not a zai model — passing it through unverified"; auto = false; }; }; }
+    { name = "res-33 deepseek + sonnet tier"; request = { model = "sonnet"; provider = "deepseek"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "deepseek"; model = "sonnet"; tier = "sonnet"; native = false; warning = null; auto = false; }; }; }
+    { name = "res-34 deepseek + haiku tier"; request = { model = "haiku"; provider = "deepseek"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "deepseek"; model = "haiku"; tier = "haiku"; native = false; warning = null; auto = false; }; }; }
+    { name = "res-35 unknown provider -> 64"; request = { model = null; provider = "bogus"; }; expect = { ok = false; code = 64; message_contains = [ "bogus" "anthropic" "zai" ]; }; }
+    { name = "res-36 auto marker"; request = { model = "auto"; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = null; model = "auto"; tier = null; native = false; warning = null; auto = true; }; }; }
+    { name = "res-37 auto + provider stays marker"; request = { model = "auto"; provider = "zai"; }; expect = { ok = true; record = { v = 1; ok = true; provider = null; model = "auto"; tier = null; native = false; warning = null; auto = true; }; }; }
+    { name = "res-38 empty request -> passthrough record"; request = { model = null; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = null; model = null; tier = null; native = false; warning = null; auto = false; }; }; }
+  ];
+
+  # Synthetic two-provider overlap: proves exit 66 without touching real data
+  # (checks-registry.nix synthetic-collider precedent). POST-normalization
+  # registry shape (what lib/providers.nix emits). keyVar/authVar canaries are
+  # included ON PURPOSE: lib/provider-table.nix must DROP them, and the check
+  # proves it.
+  syntheticRegistry = {
+    anthropic = {
+      description = "synthetic native provider";
+      command = "anthropic"; keyVar = "SYN-CANARY"; authVar = "SYN-CANARY";
+      globs = [ ]; native = { aliases = [ "default" "best" "fable" "sonnet" "opus" "haiku" "opusplan" ]; prefix = "claude-"; oneM = true; };
+      catalog = [ ];
+      baseUrl = null;
+      models = { default = null; opus = null; sonnet = null; haiku = null; subagent = null; };
+      settings = { }; usage = null;
+    };
+    alpha = {
+      description = "synthetic alpha provider";
+      command = "alphacode"; keyVar = "ALPHA_KEY"; authVar = "ANTHROPIC_API_KEY";
+      globs = [ "shared-*" ]; native = null;
+      catalog = [ { id = "shared-model"; oneM = false; } { id = "alpha-pro"; oneM = false; } ];
+      baseUrl = "https://alpha.example/api";
+      models = { default = "shared-model"; opus = "alpha-pro"; sonnet = null; haiku = null; subagent = null; };
+      settings = { }; usage = null;
+    };
+    beta = {
+      description = "synthetic beta provider";
+      command = "betacode"; keyVar = "BETA_KEY"; authVar = "ANTHROPIC_API_KEY";
+      globs = [ "shared-*" "beta-*" ]; native = null;
+      catalog = [ { id = "shared-model"; oneM = true; } ];
+      baseUrl = "https://beta.example/api";
+      models = { default = "shared-model[1m]"; opus = "shared-model[1m]"; sonnet = null; haiku = null; subagent = null; };
+      settings = { }; usage = null;
+    };
+  };
+
+  synthetic = [
+    { name = "syn-01 ambiguous catalog id -> 66"; request = { model = "shared-model"; provider = null; }; expect = { ok = false; code = 66; message_contains = [ "alpha" "beta" "ambiguous" ]; }; }
+    { name = "syn-02 ambiguous glob -> 66"; request = { model = "shared-9.9"; provider = null; }; expect = { ok = false; code = 66; message_contains = [ "alpha" "beta" ]; }; }
+    { name = "syn-03 single glob owner"; request = { model = "beta-1"; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = "beta"; model = "beta-1"; tier = null; native = false; warning = null; auto = false; }; }; }
+    { name = "syn-04 single catalog owner"; request = { model = "alpha-pro"; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = "alpha"; model = "alpha-pro"; tier = null; native = false; warning = null; auto = false; }; }; }
+    { name = "syn-05 --provider alpha resolves ambiguity"; request = { model = "shared-model"; provider = "alpha"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "alpha"; model = "shared-model"; tier = null; native = false; warning = null; auto = false; }; }; }
+    { name = "syn-06 --provider beta resolves ambiguity"; request = { model = "shared-model"; provider = "beta"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "beta"; model = "shared-model"; tier = null; native = false; warning = null; auto = false; }; }; }
+    { name = "syn-07 provider beta alone -> default with [1m]"; request = { model = null; provider = "beta"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "beta"; model = "shared-model[1m]"; tier = "default"; native = false; warning = null; auto = false; }; }; }
+  ];
+}
