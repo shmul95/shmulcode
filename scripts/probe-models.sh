@@ -48,6 +48,9 @@ while [[ $# -gt 0 ]]; do
 done
 
 curl_bin="${PROBE_CURL:-curl}"
+# WR-06: fail loudly instead of probing nothing.
+command -v jq >/dev/null || { echo "probe-models: jq not found" >&2; exit 2; }
+command -v "$curl_bin" >/dev/null || { echo "probe-models: curl not found: $curl_bin" >&2; exit 2; }
 
 if [[ -z "$catalog" ]]; then
 	repo="$(git rev-parse --show-toplevel)"
@@ -60,6 +63,7 @@ if [[ -z "$catalog" ]]; then
 	}
 fi
 [[ -r "$catalog" ]] || { echo "probe-models: catalog not readable: $catalog" >&2; exit 2; }
+jq -e '.providers | type == "object"' "$catalog" >/dev/null 2>&1 || { echo "probe-models: malformed catalog: $catalog" >&2; exit 2; }
 
 # read_key <file> <var> <var2>: same rules as usage_read_key in usage/common.sh
 # (CR-01: never returns another provider's key from a shared file).
@@ -111,7 +115,14 @@ cfg_esc() {
 	printf '%s' "$s"
 }
 
-mapfile -t ids < <(jq -r '.providers | to_entries[] | select(.value.baseUrl != null) | .key' "$catalog")
+ids_out="$(jq -r '.providers | to_entries[] | select(.value.baseUrl != null) | .key' "$catalog")" || { echo "probe-models: could not list providers" >&2; exit 2; }
+mapfile -t ids <<<"$ids_out"
+[[ -n "$ids_out" ]] || { echo "probe-models: no probeable providers in catalog" >&2; exit 2; }
+for p in "${providers[@]}"; do
+	known=0
+	for pid in "${ids[@]}"; do [[ "$p" == "$pid" ]] && known=1; done
+	[[ $known -eq 1 ]] || { echo "probe-models: unknown --provider: $p (known: ${ids[*]})" >&2; exit 2; }
+done
 
 for pid in "${ids[@]}"; do
 	if [[ ${#providers[@]} -gt 0 ]]; then
@@ -145,8 +156,13 @@ for pid in "${ids[@]}"; do
 	fi
 
 	# Tier ids and catalog ids; "[1m]" is a Claude Code client suffix, not an API id.
-	mapfile -t models < <(jq -r --arg p "$pid" \
-		'.providers[$p] | ([.tiers[]? | select(. != null)] + [.models[]?.id]) | map(sub("\\[1m\\]$"; "")) | unique | .[]' "$catalog")
+	models_out="$(jq -r --arg p "$pid" \
+		'.providers[$p] | ([.tiers[]? | select(. != null)] + [.models[]?.id]) | map(sub("\\[1m\\]$"; "")) | unique | .[]' "$catalog")" || {
+		echo "probe-models: could not list models for $pid" >&2
+		exit 2
+	}
+	mapfile -t models <<<"$models_out"
+	[[ -n "$models_out" ]] || { echo "probe-models: no models for $pid" >&2; exit 2; }
 
 	for model in "${models[@]}"; do
 		body="$(jq -nc --arg m "$model" '{model:$m,max_tokens:1,messages:[{role:"user",content:"hi"}]}')"
