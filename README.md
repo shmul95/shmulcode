@@ -89,7 +89,7 @@ Diagnostics never print values — only variable *names* and which ones are set.
 { inputs, config, ... }: {
   imports = [ inputs.shmulcode.homeManagerModules.default ];
 
-  programs.shmulcode.instances.mimocode = {
+  programs.shmulcode.providers.xiaomi = {
     enable = true;
     envFile = config.age.secrets."mimocode-env".path;   # any path string
   };
@@ -100,7 +100,7 @@ Diagnostics never print values — only variable *names* and which ones are set.
   the world-readable store. A `/nix/store/...` value is rejected by assertion.
 - Any secret mechanism works: agenix, sops-nix, or a plain `/run/...` file. The
   module never reads the file; it bakes the path only.
-- Other options per instance: `command` (rename the binary), `extraEnv`
+- Other options per provider: `command` (rename the binary), `extraEnv`
   (non-secret defaults — credential-looking keys are rejected), `extraArgs`,
   `requiredVars`, `package`, `gsdGateExempt` (exports `GSD_API_GATE=off` so the
   host's GSD API token gate does not prompt per subagent).
@@ -116,9 +116,9 @@ host only supplies the secret path:
 
 ```nix
 programs.shmulcode = {
-  instances.zcode.enable = true;
-  instances.zcode.keyFile = config.age.secrets."zcode-key".path;   # only the key
-  instances.deepcode = { enable = true; keyFile = config.age.secrets."deepcode-key".path; };
+  providers.zai.enable = true;
+  providers.zai.keyFile = config.age.secrets."zcode-key".path;   # only the key
+  providers.deepseek = { enable = true; keyFile = config.age.secrets."deepcode-key".path; };
 
   # Shared selector/settings for every launcher (Claude Code settings.json keys):
   common.models.subagent = "haiku";
@@ -134,10 +134,10 @@ programs.shmulcode = {
   `envFile` there is no env-file stage: everything else is declarative.
   `envFile` still works and, if set, wins (migration path).
 - **Model selector**, per slot (`default`, `opus`, `sonnet`, `haiku`, `subagent`):
-  instance > provider > `common.models`. `default` becomes settings.json
+  provider override > registry default > `common.models`. `default` becomes settings.json
   `model`; the aliases become `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL`;
   `subagent` becomes `CLAUDE_CODE_SUBAGENT_MODEL`.
-- **settings.json**: `common.settings` < provider < `instances.<n>.settings`,
+- **settings.json**: `common.settings` < provider < `providers.<id>.settings`,
   merged and passed with `--settings`. It lands in the world-readable store, so
   `settings.env` may not carry credentials (asserted).
 
@@ -182,7 +182,7 @@ or configures it; the GSD pack asserts clearly when it is missing.
 
 - Semantics: the values are set with `lib.mkDefault`, so a host can force
   `programs.gsd.enable` / `programs.rea.enable` directly. They are gated by the
-  master `programs.shmulcode.enable` and independent of `instances` (either can
+  master `programs.shmulcode.enable` and independent of `providers` (either can
   be on without the other).
 - `--mcp-config` plumbing: when `rea.enable` and `rea.mcpConfig` are both true,
   `programs.rea.mcpConfigFile` is appended to each launcher's `extraArgs`.
@@ -196,7 +196,7 @@ or configures it; the GSD pack asserts clearly when it is missing.
   import-tree flakes). spine follows these inputs in turn, so `nix flake update gsd` there
   updates both lock levels.
 - Tests: `checks.<system>.pack-composition` (pure evaluation: defaults, on/off
-  flip, independence from instances, plumbing, missing-composer assertion) and
+  flip, independence from providers, plumbing, missing-composer assertion) and
   `tests/pack-probe.sh [on|off]`, a real `claude` session in a temp HOME built
   from the composed home (`packages.<system>.pack-probe-home-{on,off}`). It checks
   the GSD skills, the connected `rea` server with its `mcp__rea__*` tools and the
@@ -268,3 +268,5 @@ SHMULCODE_DEBUG=1 mimocode  # print the resolution trace before launching
 
 v1 was a config framework (agents, skills, qrouter). It is preserved on branch
 `v1` and tag `v1.0.0`. See [docs/MIGRATION.md](docs/MIGRATION.md).
+
+See [docs/MIGRATION.md](docs/MIGRATION.md) for the `instances` -> `providers.<id>` id mapping (mimocode -> xiaomi, deepcode -> deepseek, zcode -> zai).
