@@ -1,8 +1,8 @@
 # mkLauncher: the single parameterized launcher builder.
 #
 # Frozen exit-code table (D-20, see docs/EXIT-CODES.md):
-#   0  passthrough (claude's own code via exec)   64 usage (admin command)
-#   65 unknown model, 66 ambiguous model (reserved; emitted from Phase 16)
+#   0  passthrough (claude's own code via exec)   64 usage (admin, resolver)
+#   65 unknown model, 66 ambiguous model (resolver, Phase 16 — live)
 #   73 init cannot create (admin command)         78 config/credentials
 #
 # Shape of `requiredVars` (CORE-01 / ENV-05):
