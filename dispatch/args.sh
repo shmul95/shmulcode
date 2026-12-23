@@ -29,8 +29,14 @@
 #   - missing value (flag is last, `--flag=`, or the next token is a
 #     shmulcode token or `--`) -> rc 64
 
-# Known claude subcommands, kept as data (fail-open allowlist).
-shmulcode_args_subcommands=(mcp config update doctor install setup-token)
+# Known claude subcommands, kept as data (fail-open allowlist). Inventory from
+# `claude --help` on 2.1.347 (the wrapped family); `config` is kept for older
+# CLI builds that still ship it, and alias spellings (plugins/upgrade/kill) are
+# listed as separate entries on purpose — a CLI subcommand rename must show up
+# as a red fixture case, not a silent mis-scan (WR-01).
+shmulcode_args_subcommands=(mcp config update upgrade doctor install setup-token
+  plugin plugins agents attach auth auto-mode accept-program gateway import logs
+  purge respawn rm stop kill ultrareview)
 
 shmulcode_args_scan() {
 	# Output contract for the sourcing caller: the SHMULCODE_ARGS_*

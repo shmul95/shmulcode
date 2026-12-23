@@ -47,6 +47,26 @@
     { name = "argv-33 = form then --"; argv = [ "--provider=zai" "--" "--model" "glm-5.4" ]; expect = { model = null; provider = "zai"; passthrough = [ "--" "--model" "glm-5.4" ]; }; }
     { name = "argv-34 order preserved"; argv = [ "--settings" "foo.json" "--model" "glm-5.4" "-c" ]; expect = { model = "glm-5.4"; provider = null; passthrough = [ "--settings" "foo.json" "-c" ]; }; }
     { name = "argv-35 trailing -- kept"; argv = [ "--model" "opus" "--" ]; expect = { model = "opus"; provider = null; passthrough = [ "--" ]; }; }
+    # argv-36..52: one fixture per subcommand added by the WR-01 allowlist
+    # refresh (claude 2.1.347 `--help`). Every case carries a --model token to
+    # prove the subcommand argv is passed through FULL and never scanned.
+    { name = "argv-36 subcommand upgrade never scanned"; argv = [ "upgrade" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "upgrade" "--model" "glm-5.4" ]; }; }
+    { name = "argv-37 subcommand plugin never scanned"; argv = [ "plugin" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "plugin" "--model" "glm-5.4" ]; }; }
+    { name = "argv-38 subcommand plugins never scanned"; argv = [ "plugins" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "plugins" "--model" "glm-5.4" ]; }; }
+    { name = "argv-39 subcommand agents never scanned"; argv = [ "agents" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "agents" "--model" "glm-5.4" ]; }; }
+    { name = "argv-40 subcommand attach never scanned"; argv = [ "attach" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "attach" "--model" "glm-5.4" ]; }; }
+    { name = "argv-41 subcommand auth never scanned"; argv = [ "auth" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "auth" "--model" "glm-5.4" ]; }; }
+    { name = "argv-42 subcommand auto-mode never scanned"; argv = [ "auto-mode" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "auto-mode" "--model" "glm-5.4" ]; }; }
+    { name = "argv-43 subcommand accept-program never scanned"; argv = [ "accept-program" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "accept-program" "--model" "glm-5.4" ]; }; }
+    { name = "argv-44 subcommand gateway never scanned"; argv = [ "gateway" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "gateway" "--model" "glm-5.4" ]; }; }
+    { name = "argv-45 subcommand import never scanned"; argv = [ "import" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "import" "--model" "glm-5.4" ]; }; }
+    { name = "argv-46 subcommand logs never scanned"; argv = [ "logs" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "logs" "--model" "glm-5.4" ]; }; }
+    { name = "argv-47 subcommand purge never scanned"; argv = [ "purge" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "purge" "--model" "glm-5.4" ]; }; }
+    { name = "argv-48 subcommand respawn never scanned"; argv = [ "respawn" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "respawn" "--model" "glm-5.4" ]; }; }
+    { name = "argv-49 subcommand rm never scanned"; argv = [ "rm" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "rm" "--model" "glm-5.4" ]; }; }
+    { name = "argv-50 subcommand stop never scanned"; argv = [ "stop" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "stop" "--model" "glm-5.4" ]; }; }
+    { name = "argv-51 subcommand kill never scanned"; argv = [ "kill" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "kill" "--model" "glm-5.4" ]; }; }
+    { name = "argv-52 subcommand ultrareview never scanned"; argv = [ "ultrareview" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "ultrareview" "--model" "glm-5.4" ]; }; }
   ];
 
   resolve = [
