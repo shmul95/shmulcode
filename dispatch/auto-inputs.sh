@@ -9,7 +9,7 @@
 #        "configured": ["anthropic", <id with a readable credential path>...]}
 #     always returns 0, writes nothing to stderr.
 #
-# SECURITY: a credential path is only TESTED (`-f` and `-r`) after
+# SECURITY: a credential path is only TESTED (`-f`, `-r`, `-s`) after
 # usage_expand_path; the file is never opened, parsed or printed here. Keys stay
 # exclusively in mk-launcher.nix. The cache is read without a lock (writers use
 # atomic rename). anthropic is subscription-only and always configured (D-05).
@@ -34,7 +34,8 @@ shmulcode_auto_inputs() {
 		id="${pair%%=*}"
 		path="${pair#*=}"
 		p="$(usage_expand_path "$path" 2>/dev/null)" || continue
-		if [[ -f "$p" && -r "$p" ]]; then conf+=("$id"); fi
+		# -s (WR-02): a zero-byte file cannot hold a key; still never opened.
+		if [[ -f "$p" && -r "$p" && -s "$p" ]]; then conf+=("$id"); fi
 	done
 	jq -cn --argjson usage "$usage" --argjson now "$now" \
 		'{usage: $usage, now: $now, configured: $ARGS.positional}' --args "${conf[@]}" 2>/dev/null \

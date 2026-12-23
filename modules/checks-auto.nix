@@ -165,11 +165,15 @@
           jq -e '.usage.anthropic.kind == "windows" and .usage.zai.kind == "balance" and (.usage | has("claude") | not)' <<<"$HJ" >/dev/null \
             || fail "legacy aliasing: $HJ"
           # 8 configured set
-          : > "$W/k2"; chmod 000 "$W/k2"
+          printf 'x\n' > "$W/k2"; chmod 000 "$W/k2"
           if [ "$(id -u)" -eq 0 ]; then echo "skip: root (configured set)"; else
             h "$W/nonexistent" "zai=$W/k1" "deepseek=$W/k2" "xiaomi=$W/k3" junk =x y=
             jq -e '.configured == ["anthropic","zai"]' <<<"$HJ" >/dev/null || fail "configured set: $HJ"
           fi
+          # 8b WR-02: an empty readable key file is not a credential (-s)
+          : > "$W/k4"
+          h "$W/nonexistent" "zai=$W/k1" "deepseek=$W/k4"
+          jq -e '.configured == ["anthropic","zai"]' <<<"$HJ" >/dev/null || fail "empty key file counted as configured: $HJ"
           h "$W/nonexistent"
           jq -e '.configured[0] == "anthropic"' <<<"$HJ" >/dev/null || fail "anthropic must be first with zero args"
           # 9 expansion
