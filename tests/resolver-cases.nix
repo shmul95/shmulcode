@@ -115,11 +115,12 @@
     # WR-02 fix, deliberate update: the auto marker carries the explicit
     # --provider id (schema v1 unchanged); provider validation runs before the
     # auto branch, so an unknown provider 64s even with --model auto.
-    { name = "res-36 auto marker"; request = { model = "auto"; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = null; model = "auto"; tier = null; native = false; warning = null; auto = true; reason = null; }; }; }
-    { name = "res-37 auto + provider carried in marker"; request = { model = "auto"; provider = "zai"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "zai"; model = "auto"; tier = null; native = false; warning = null; auto = true; reason = null; }; }; }
+    # Phase 17: auto is a decision record
+    { name = "res-36 auto decision (fail-open)"; request = { model = "auto"; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = "anthropic"; model = null; tier = null; native = true; warning = null; auto = true; reason = "auto: anthropic ok"; }; }; }
+    { name = "res-37 auto + provider restricts chain"; request = { model = "auto"; provider = "zai"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "zai"; model = "glm-5.4"; tier = "opus"; native = false; warning = null; auto = true; reason = "auto: zai ok"; }; }; }
     { name = "res-38 empty request -> passthrough record"; request = { model = null; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = null; model = null; tier = null; native = false; warning = null; auto = false; reason = null; }; }; }
     { name = "res-39 auto + unknown provider -> 64"; request = { model = "auto"; provider = "bogus"; }; expect = { ok = false; code = 64; message_contains = [ "bogus" "anthropic" "zai" ]; }; }
-    { name = "res-40 auto + native provider marker"; request = { model = "auto"; provider = "anthropic"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "anthropic"; model = "auto"; tier = null; native = true; warning = null; auto = true; reason = null; }; }; }
+    { name = "res-40 auto + native provider"; request = { model = "auto"; provider = "anthropic"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "anthropic"; model = null; tier = null; native = true; warning = null; auto = true; reason = "auto: anthropic ok"; }; }; }
     # WR-03: CR/LF in a request value never splits the one-line message or
     # warning (the harness also asserts no CR/LF in every case's lines); the
     # record keeps the value as typed.
