@@ -97,6 +97,7 @@ usage_legacy_of() {
 
 usage_atomic_write() {
 	local cache="$1" payload="$2" tmp
+	[[ -n "$payload" ]] || return 1 # never replace the cache with nothing (WR-04)
 	tmp="$cache.tmp.$$"
 	printf '%s\n' "$payload" >"$tmp" 2>/dev/null || return 1
 	mv -f "$tmp" "$cache" 2>/dev/null || {

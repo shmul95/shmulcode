@@ -26,7 +26,8 @@ exec 9>"$cache.lock" || exit 0
 flock 9
 
 old_cache() {
-	if [[ -s "$cache" ]] && jq -e . "$cache" >/dev/null 2>&1; then jq -c "$USAGE_NORM_JQ" "$cache"; else printf '{}'; fi
+	# A valid but non-object cache ([] / "x" / 1) is treated as empty (WR-04).
+	[[ -s "$cache" ]] && jq -c "if type == \"object\" then $USAGE_NORM_JQ else {} end" "$cache" 2>/dev/null || printf '{}'
 }
 
 drop_entry() {

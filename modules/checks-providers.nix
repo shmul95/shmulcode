@@ -314,6 +314,12 @@
             | ${um.statusline}/bin/shmulcode-statusline echo ORIGINAL > /dev/null
           jq -e 'keys == ["anthropic"] and .anthropic.source == "statusline"' cache7.json
 
+          # WR-04: a valid but non-object cache is treated as empty, not wiped to nothing
+          export SHMULCODE_USAGE_CACHE=$PWD/cache9.json
+          echo '[]' > cache9.json
+          SHMULCODE_USAGE_MANIFEST=$PWD/m5.json ${um.refresh}/bin/shmulcode-usage-refresh
+          jq -e 'keys == ["deepseek"]' cache9.json
+
           # (e) D-04: one shared key file, distinct keyVar per provider
           export SHMULCODE_USAGE_CACHE=$PWD/cache8.json CURL_LOG=$PWD/curl8.log
           printf 'ANTHROPIC_API_KEY=ak-secret-3\nZAI_API_KEY=zk-secret-1\nDEEPSEEK_API_KEY=dk-secret-2\n' > shared.key
