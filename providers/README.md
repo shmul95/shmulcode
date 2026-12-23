@@ -16,7 +16,7 @@ Fields:
 | `authVar`     | variable that carries the key (`ANTHROPIC_API_KEY` / `…_AUTH_TOKEN`) |
 | `models`      | selector defaults: `default`, `opus`, `sonnet`, `haiku`, `subagent`   |
 | `settings`    | extra Claude Code settings.json keys for this provider (see docs)    |
-| `usage`       | `{ kind; url; label; color; }` or null — feeds the usage status line |
+| `usage`       | `{ kind; url; color; }` or null — feeds the usage status line |
 
 Additional fields (Phase 15):
 

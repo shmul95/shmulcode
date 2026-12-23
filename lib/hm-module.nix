@@ -323,7 +323,8 @@ in
             default = { };
             example = lib.literalExpression ''{ url = "https://bigmodel.cn/api/monitor/usage/quota/limit?type=2"; headers = { bigmodel-organization = "org-..."; bigmodel-project = "proj-..."; }; }'';
             description = ''
-              Overrides merged over the provider's `usage` block (url, headers, label, ...).
+              Overrides merged over the provider's `usage` block (url, headers, color, ...).
+              No `label`: the status line labels each segment by provider id.
               Use it for account-specific values that do not belong in the public
               registry, e.g. the organisation/project headers of a GLM team plan.
               Rendered into the (non-secret) usage manifest: no credentials.
@@ -478,6 +479,10 @@ in
           (n: builtins.all (e: collisions.validModelId e && !(collisions.idCollides e)) cfg.providers.${n}.extraModels)
           instanceNames;
         message = "programs.shmulcode: providers.<id>.extraModels entries must be valid model ids that do not collide with native Claude aliases or claude-* ids (offenders: ${lib.concatStringsSep ", " (lib.concatMap (n: map (e: "${n}:${e}") (builtins.filter (e: !(collisions.validModelId e) || collisions.idCollides e) cfg.providers.${n}.extraModels)) instanceNames)})";
+      }
+      {
+        assertion = builtins.all (n: !(cfg.providers.${n}.usage ? label)) instanceNames;
+        message = "programs.shmulcode: providers.<id>.usage.label is not supported; usage segments are labelled by provider id";
       }
       {
         assertion = let a = cfg.providers.anthropic or null; in a == null || (a.keyFile == null && a.envFile == null);
