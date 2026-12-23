@@ -39,19 +39,21 @@
           RESOLVE=${../dispatch/resolve.jq}
 
           # ---- purity: static (no exec/env/filesystem in the pure core) ----
-          if grep -v '^[[:space:]]*#' "$ARGS" | grep -nqE 'exec|command -v|source|read |curl|jq|mktemp|HOME|XDG|\$\('; then
+          if grep -v '^[[:space:]]*#' "$ARGS" | grep -nqE 'exec|command -v|source|read |curl|jq|mktemp|HOME|XDG|\$\(|\b(eval|bash|sh)\b|(^|[;&|[:space:]])\.[[:space:]]'; then
             fail "args.sh must not exec/read/touch env (purity)"
           fi
-          if grep -v '^[[:space:]]*#' "$RESOLVE" | grep -nqE '\b(input|inputs|\$ENV|debug|system|env|exec)\b'; then
-            fail "resolve.jq must stay pure (no input/inputs/env/\$ENV/debug/system/exec)"
+          if grep -v '^[[:space:]]*#' "$RESOLVE" | grep -nqE '\b(input|inputs|input_filename|input_line_number|\$ENV|debug|system|env|exec)\b'; then
+            fail "resolve.jq must stay pure (no input/inputs/input_filename/input_line_number/env/\$ENV/debug/system/exec)"
           fi
           shellcheck "$ARGS" || fail "shellcheck args.sh"
 
           # ---- public data only: no credential material in either table ----
-          if jq -r '.. | strings' "$TABLE" | grep -qE 'keyVar|authVar|API_KEY|keyFile|agenix|sops|/run/'; then
+          # Raw bytes, not just string values: a leaked KEY NAME ("keyVar": ...)
+          # must fail too (IN-03a; same form as checks-providers.nix).
+          if grep -qE 'keyVar|authVar|API_KEY|keyFile|agenix|sops|/run/' "$TABLE"; then
             fail "real provider table leaks credential material"
           fi
-          if jq -r '.. | strings' "$SYNTH" | grep -qE 'ALPHA_KEY|BETA_KEY|SYN-CANARY'; then
+          if grep -qE 'keyVar|authVar|keyFile|ALPHA_KEY|BETA_KEY|SYN-CANARY' "$SYNTH"; then
             fail "synthetic provider table leaks input credential fields"
           fi
           jq -e '.version == 2 and .native.provider == "anthropic"
@@ -123,6 +125,7 @@
             ' >/dev/null || fail "$(jq -r '.name' <<<"''${c}"): got ''${rec}"
           }
           n_res=$(jq '.resolve | length' "$CASES"); i=0
+          [ "''${n_res}" -ge 30 ] || fail "resolve case table must hold 30+ cases (has ''${n_res})"
           while [ "$i" -lt "''${n_res}" ]; do
             run_resolve "$(jq -c ".resolve[''${i}]" "$CASES")" "$TABLE"
             i=$((i + 1))
@@ -131,6 +134,7 @@
 
           # ---- synthetic ambiguity (MODEL-04 -> 66; --provider resolves) ----
           n_syn=$(jq '.synthetic | length' "$CASES"); i=0
+          [ "''${n_syn}" -ge 5 ] || fail "synthetic case table must hold 5+ cases (has ''${n_syn})"
           while [ "$i" -lt "''${n_syn}" ]; do
             run_resolve "$(jq -c ".synthetic[''${i}]" "$CASES")" "$SYNTH"
             i=$((i + 1))
@@ -174,7 +178,9 @@
           [ "''${rc}" -eq 64 ] || fail "process exit 64 (missing value): got ''${rc}"
           [ "$(wc -l <errargs)" -eq 1 ] || fail "args 64 must be exactly one stderr line"
           grep -q 'needs a value' errargs || fail "args 64 message must be actionable"
+          set +e
           out=$(resolve_exit '{"model":"glm-5.4","provider":null}' "$TABLE" 2>errok); rc='''$?'''
+          set -e
           [ "''${rc}" -eq 0 ] || fail "ok path exit: got ''${rc}"
           [ ! -s errok ] || fail "ok path must write nothing to stderr"
           jq -e '.ok and .provider == "zai"' <<<"''${out}" >/dev/null || fail "ok path prints the record on stdout"
