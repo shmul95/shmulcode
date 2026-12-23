@@ -76,7 +76,7 @@
             argv=()
             while IFS= read -r -d ''' el; do argv+=("''${el}"); done < <(jq -j '(.argv // [])[] | tostring + "\u0000"' <<<"''${c}")
             rc=0
-            shmulcode_args_scan "''${argv[@]}" || rc='''$?'''
+            shmulcode_args_scan "''${argv[@]}" || rc=$?
             if [ "''${#SHMULCODE_ARGS_PASSTHROUGH[@]}" -eq 0 ]; then pt='[]'; else
               pt=$(printf '%s\0' "''${SHMULCODE_ARGS_PASSTHROUGH[@]}" | jq -sR 'split("\u0000") | .[:-1]')
             fi
@@ -155,31 +155,31 @@
             return 64
           }
           set +e
-          out=$(resolve_exit '{"model":"totally-unknown","provider":null}' "$TABLE" 2>err65); rc='''$?'''
+          out=$(resolve_exit '{"model":"totally-unknown","provider":null}' "$TABLE" 2>err65); rc=$?
           set -e
           [ "''${rc}" -eq 65 ] || fail "process exit 65: got ''${rc}"
           [ -z "''${out}" ] || fail "65 must print nothing on stdout"
           [ "$(wc -l <err65)" -eq 1 ] || fail "65 must be exactly one stderr line"
           grep -q 'totally-unknown' err65 || fail "65 message must name the model"
           set +e
-          out=$(resolve_exit '{"model":"shared-model","provider":null}' "$SYNTH" 2>err66); rc='''$?'''
+          out=$(resolve_exit '{"model":"shared-model","provider":null}' "$SYNTH" 2>err66); rc=$?
           set -e
           [ "''${rc}" -eq 66 ] || fail "process exit 66: got ''${rc}"
           [ "$(wc -l <err66)" -eq 1 ] || fail "66 must be exactly one stderr line"
           grep -q 'alpha' err66 && grep -q 'beta' err66 || fail "66 must list the candidates"
           set +e
-          out=$(resolve_exit '{"model":null,"provider":"bogus"}' "$TABLE" 2>err64); rc='''$?'''
+          out=$(resolve_exit '{"model":null,"provider":"bogus"}' "$TABLE" 2>err64); rc=$?
           set -e
           [ "''${rc}" -eq 64 ] || fail "process exit 64 (unknown provider): got ''${rc}"
           grep -q 'bogus' err64 || fail "64 message must name the provider"
           set +e
-          out=$(args_exit --model 2>errargs); rc='''$?'''
+          out=$(args_exit --model 2>errargs); rc=$?
           set -e
           [ "''${rc}" -eq 64 ] || fail "process exit 64 (missing value): got ''${rc}"
           [ "$(wc -l <errargs)" -eq 1 ] || fail "args 64 must be exactly one stderr line"
           grep -q 'needs a value' errargs || fail "args 64 message must be actionable"
           set +e
-          out=$(resolve_exit '{"model":"glm-5.4","provider":null}' "$TABLE" 2>errok); rc='''$?'''
+          out=$(resolve_exit '{"model":"glm-5.4","provider":null}' "$TABLE" 2>errok); rc=$?
           set -e
           [ "''${rc}" -eq 0 ] || fail "ok path exit: got ''${rc}"
           [ ! -s errok ] || fail "ok path must write nothing to stderr"
