@@ -90,11 +90,15 @@ or `extraEnv.ANTHROPIC_BASE_URL`. Launcher binaries keep their names
 
 ```nix
 programs.shmulcode.providers = {
-  xiaomi = { enable = true; keyFile = config.age.secrets."mimocode-env".path; };
-  deepseek = { enable = true; keyFile = config.age.secrets."deepcode-env".path; };
-  zai = { enable = true; keyFile = config.age.secrets."zcode-env".path; gsdGateExempt = true; };
+  xiaomi = { enable = true; envFile = config.age.secrets."mimocode-env".path; };
+  deepseek = { enable = true; envFile = config.age.secrets."deepcode-env".path; };
+  zai = { enable = true; envFile = config.age.secrets."zcode-env".path; gsdGateExempt = true; };
 };
 ```
+
+An old full env file stays an `envFile`. Use `keyFile` only for a dedicated key
+secret (a raw key or `<KEYVAR>=` lines), e.g.
+`zai = { enable = true; keyFile = config.age.secrets."zai-key".path; };`.
 
 - **Shared key file**: one file may hold several per-provider key variables
   (`ZAI_API_KEY=`, `DEEPSEEK_API_KEY=`, `MIMO_API_KEY=`). The launcher looks up
