@@ -36,6 +36,7 @@
       tableFiles = lib.mapAttrs (n: t: pkgs.writeText "auto-table-${n}.json" (builtins.toJSON (mkTable t))) cases.tables;
       tablesFile = pkgs.writeText "auto-tables.json" (builtins.toJSON (lib.mapAttrs (_: f: toString f) tableFiles));
       casesFile = pkgs.writeText "auto-cases.json" (builtins.toJSON cases.cases);
+      usagePkgs = import ../lib/usage-package.nix { inherit pkgs; };
     in
     {
       checks.auto-choice = pkgs.runCommand "shmulcode-auto-choice"
@@ -187,6 +188,17 @@
           rec=$(jq -n -c -f "$RESOLVE" --slurpfile table "$REAL" --argjson request "$rq")
           jq -e '.ok == true and .auto == true and .provider == "zai" and (.reason | startswith("auto: anthropic over (7d 97% >= 95%); zai ok"))' <<<"$rec" >/dev/null \
             || fail "helper -> resolver end to end: $rec"
+          # 13 CR-01: a status line render without rate_limits (gateway session,
+          # first native render) must keep the anthropic "over" reading
+          printf '%s' '{"anthropic":{"kind":"windows","label":"anthropic","color":"1;2;3","source":"statusline","windows":[{"name":"7d","pct":97,"resets_at":4102444800}],"fetched_at":"2026-12-23T00:00:00Z","error":null}}' > "$W/sl-cache"
+          cp "$W/sl-cache" "$W/sl-before"
+          echo '{}' | SHMULCODE_USAGE_CACHE="$W/sl-cache" ${usagePkgs.statusline}/bin/shmulcode-statusline > /dev/null
+          cmp -s "$W/sl-before" "$W/sl-cache" || fail "statusline without rate_limits rewrote the anthropic entry"
+          h "$W/sl-cache" "zai=$W/k1"
+          rq=$(jq -c --argjson a "$HJ" '{model:"auto",provider:null,auto:$a}' <<<'{}')
+          rec=$(jq -n -c -f "$RESOLVE" --slurpfile table "$REAL" --argjson request "$rq")
+          jq -e '.ok == true and .provider == "zai" and (.reason | startswith("auto: anthropic over (7d 97% >= 95%)"))' <<<"$rec" >/dev/null \
+            || fail "statusline {} erased the anthropic over reading: $rec"
           pass "auto-choice: helper process cases"
 
           echo "ok - auto-choice: $NCASES fixtures, 7 mutants killed, helper cases"

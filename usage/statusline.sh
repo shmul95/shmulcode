@@ -31,11 +31,13 @@ cache_claude() {
 	old="$([[ -s "$cache" ]] && jq -c "if type == \"object\" then $USAGE_NORM_JQ else {} end" "$cache" 2>/dev/null)" || old=""
 	[[ -n "$old" ]] || old="{}"
 
-	# No rate_limits (non-subscriber plan): drop a stale Claude entry.
+	# No rate_limits = no NEW reading, not "not a subscriber" (Phase 17 CR-01):
+	# gateway sessions (ANTHROPIC_BASE_URL) and the first renders of a native
+	# session omit it, and every launcher shares this cache. Deleting the
+	# entry here would erase an "over" reading and send `--model auto` back to
+	# an over-limit subscription. Keep the last good reading; its resets_at
+	# (or the fetched_at age bound in dispatch/resolve.jq) ages it out.
 	if ! jq -e '.rate_limits' "$input_file" >/dev/null 2>&1; then
-		if jq -e '.anthropic // .claude' <<<"$old" >/dev/null 2>&1; then
-			merged="$(jq -c 'del(.anthropic, .claude)' <<<"$old")" && usage_atomic_write "$cache" "$merged"
-		fi
 		return 0
 	fi
 
