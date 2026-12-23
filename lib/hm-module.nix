@@ -430,6 +430,8 @@ in
         ad-hoc id. Registry ids are discoverable defaults with `enable = false`; enabling is explicit.
         Defining one instance replaces this default attrset, so the per-instance
         submodule defaults (command, requiredVars, package) fill the rest.
+        Ad-hoc ids get a launcher but no provider-table row, so `--provider <id>`
+        only addresses registry ids; run an ad-hoc instance by its launcher name.
       '';
     };
   };
