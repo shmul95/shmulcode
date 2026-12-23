@@ -38,6 +38,15 @@ shmulcode_args_subcommands=(mcp config update upgrade doctor install setup-token
   plugin plugins agents attach auth auto-mode accept-program gateway import logs
   purge respawn rm stop kill ultrareview)
 
+# A flag value is missing when it is empty, a bare "--", or itself a shmulcode
+# token. Shared by the separated and the `=` form so both reject the same
+# intent (IN-01: `--model=--provider` was accepted while `--model --provider`
+# was a 64).
+shmulcode_args_bad_value() {
+	[[ -z "$1" || "$1" == "--" || "$1" == "--model" || "$1" == "--provider" \
+		|| "$1" == --model=* || "$1" == --provider=* ]]
+}
+
 shmulcode_args_scan() {
 	# Output contract for the sourcing caller: the SHMULCODE_ARGS_*
 	# variables are read by the caller, never inside this file. The
@@ -65,16 +74,11 @@ shmulcode_args_scan() {
 			return 0
 			;;
 		--model|--provider)
-			if [[ $# -lt 2 || -z "${2:-}" ]]; then
+			if [[ $# -lt 2 ]] || shmulcode_args_bad_value "$2"; then
 				SHMULCODE_ARGS_ERROR="shmulcode: ${token} needs a value (usage: ${token} <id> or ${token}=<id>)"
 				return 64
 			fi
 			next="$2"
-			if [[ "$next" == "--" || "$next" == "--model" || "$next" == "--provider" \
-				|| "$next" == --model=* || "$next" == --provider=* ]]; then
-				SHMULCODE_ARGS_ERROR="shmulcode: ${token} needs a value (usage: ${token} <id> or ${token}=<id>)"
-				return 64
-			fi
 			if [[ "$token" == "--model" ]]; then
 				SHMULCODE_ARGS_MODEL="$next"
 			else
@@ -84,7 +88,7 @@ shmulcode_args_scan() {
 			;;
 		--model=*|--provider=*)
 			next="${token#*=}"
-			if [[ -z "$next" ]]; then
+			if shmulcode_args_bad_value "$next"; then
 				SHMULCODE_ARGS_ERROR="shmulcode: ${token%%=*} needs a value (usage: ${token%%=*} <id> or ${token%%=*}=<id>)"
 				return 64
 			fi
