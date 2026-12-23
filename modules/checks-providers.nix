@@ -202,7 +202,12 @@
           mkdir -p bin
           cat > bin/curl <<'STUB'
           #!${pkgs.runtimeShell}
-          echo "$*" >> "$CURL_LOG"
+          # Keys arrive on stdin (-K -) only; argv is logged separately so the
+          # check can assert no Authorization header ever reaches argv (CR-02).
+          echo "$*" >> "$CURL_LOG.argv"
+          cfg=""
+          for a in "$@"; do [ "$a" = "-K" ] && cfg="$(cat)"; done
+          echo "$* $(printf '%s' "$cfg" | tr '\n' ' ')" >> "$CURL_LOG"
           for a in "$@"; do u="$a"; done
           case "$u" in
             *deepseek*) echo '{"balance_infos":[{"currency":"CNY","total_balance":"8.93"},{"currency":"USD","total_balance":"0.00"}]}';;
@@ -332,6 +337,8 @@
           # CR-01: a shared file without ZAI_API_KEY sends nothing at all
           if grep -q 'mixed\|mx-secret' curl8.log; then echo "CR-01: shared file sent another provider's key"; exit 1; fi
           jq -e '(keys | sort) == ["credit","deepseek","zai"]' cache8.json
+          # CR-02: no key ever reaches curl's argv
+          if grep -q 'Authorization\|secret\|rawglm' curl.log.argv curl8.log.argv; then echo "CR-02: key on curl argv"; exit 1; fi
           # no key value reaches refresh output or the cache
           ! grep -q 'secret' r8.out cache8.json
           touch $out

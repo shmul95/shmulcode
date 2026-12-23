@@ -51,7 +51,9 @@ store() {
 # array index; amounts stay strings.
 fetch_deepseek_balance() {
 	local url="$1" key="$2" body
-	body="$("$curl_bin" -fsS --max-time 10 -H "Authorization: Bearer $key" "${hdr_args[@]}" "$url")" || return 10
+	# The key goes to curl on stdin (-K -), never on argv (CR-02).
+	body="$(printf 'header = "Authorization: Bearer %s"\n' "$(cfg_esc "$key")" |
+		"$curl_bin" -K - -fsS --max-time 10 "${hdr_args[@]}" "$url")" || return 10
 	jq -e '(.balance_infos | type) == "array"' >/dev/null 2>&1 <<<"$body" || return 11
 	jq -c '{usd: ([.balance_infos[]? | select(.currency == "USD") | .total_balance][0] // null),
 	        cny: ([.balance_infos[]? | select(.currency == "CNY") | .total_balance][0] // null)}' <<<"$body"
@@ -65,7 +67,9 @@ fetch_deepseek_balance() {
 # (3 = 5h, 6 = weekly), falling back to position for entries without one.
 fetch_glm_quota() {
 	local url="$1" key="$2" body
-	body="$("$curl_bin" -fsS --max-time 10 -H "Authorization: $key" \
+	# The key goes to curl on stdin (-K -), never on argv (CR-02).
+	body="$(printf 'header = "Authorization: %s"\n' "$(cfg_esc "$key")" |
+		"$curl_bin" -K - -fsS --max-time 10 \
 		-H 'Accept-Language: en-US,en' -H 'Content-Type: application/json' \
 		"${hdr_args[@]}" "$url")" || return 10
 	if jq -e '.success == false' >/dev/null 2>&1 <<<"$body"; then return 12; fi

@@ -70,6 +70,15 @@ usage_read_key() {
 	printf '%s' "$found"
 }
 
+# cfg_esc: escape for a curl config (-K) double-quoted value. Keys are passed
+# to curl through a config on stdin so they never appear on argv (CR-02).
+cfg_esc() {
+	local s="$1"
+	s="${s//\\/\\\\}"
+	s="${s//\"/\\\"}"
+	printf '%s' "$s"
+}
+
 # D-15: the cache is keyed by provider id. Legacy keys are aliased on read:
 # renamed only when the new key is absent, dropped when both exist.
 # shellcheck disable=SC2016
