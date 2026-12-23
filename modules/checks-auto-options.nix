@@ -45,6 +45,11 @@
         notEnabledFails = !(ok (mkHome [ enableBoth { programs.shmulcode.auto.chain = [ "anthropic" "xiaomi" ]; } ]));
         thresholdZeroFails = !(ok (mkHome [ enableBoth { programs.shmulcode.auto.thresholds = { "5h" = 0; }; } ]));
         thresholdOver100Fails = !(ok (mkHome [ enableBoth { programs.shmulcode.auto.thresholds = { "5h" = 101; }; } ]));
+        # WR-03: an empty set or an unknown window name silently disabled over detection
+        thresholdsEmptyFails = !(ok (mkHome [ enableBoth { programs.shmulcode.auto.thresholds = { }; } ]));
+        thresholdCaseTypoFails = !(ok (mkHome [ enableBoth { programs.shmulcode.auto.thresholds = { "5H" = 90; }; } ]));
+        thresholdUnknownKeyFails = !(ok (mkHome [ enableBoth { programs.shmulcode.auto.thresholds = { "5h" = 90; "weekly" = 95; }; } ]));
+        thresholdOnly7dOk = ok (mkHome [ enableBoth { programs.shmulcode.auto.thresholds = { "7d" = 80; }; } ]);
       };
       failed = builtins.attrNames (lib.filterAttrs (_: v: v != true) results);
       flakeTable = pkgs.writeText "auto-flake-table.json" (builtins.toJSON

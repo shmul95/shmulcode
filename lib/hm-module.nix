@@ -62,6 +62,9 @@ let
   # ---- provider registry + common selector (providers/*.nix) ----
   registry = import ./providers.nix { inherit lib; };
   autoDefaults = import ./auto-defaults.nix;
+  # Window names the usage writers emit (usage/statusline.sh, usage/refresh.sh);
+  # a threshold under any other key would never match (review WR-03).
+  autoWindows = [ "5h" "7d" ];
 
   # One option per model-selector slot; null = "not set at this level".
   modelsOptions = lib.genAttrs [ "default" "opus" "sonnet" "haiku" "subagent" ] (slot:
@@ -311,7 +314,8 @@ in
         description = ''
           Usage window name -> percent. A provider is over when any window it
           reports with that name has pct >= the threshold (OK iff pct < threshold).
-          Windows without a threshold are ignored. Defining this option REPLACES
+          Windows without a threshold are ignored. Keys must be known window
+          names ("5h", "7d") and the set must not be empty. Defining this option REPLACES
           the default attrset (it does not merge): set both "5h" and "7d" if you
           want both.
         '';
@@ -606,6 +610,14 @@ in
       {
         assertion = builtins.all (id: registry ? ${id}) cfg.auto.chain;
         message = "programs.shmulcode.auto.chain: unknown provider id(s) \"${lib.concatStringsSep ", " (builtins.filter (id: !(registry ? ${id})) cfg.auto.chain)}\"; known ids: ${lib.concatStringsSep ", " (builtins.attrNames registry)}";
+      }
+      {
+        assertion = cfg.auto.thresholds != { };
+        message = "programs.shmulcode.auto.thresholds must not be empty (no window could ever be over); known windows: ${lib.concatStringsSep ", " autoWindows}";
+      }
+      {
+        assertion = builtins.all (k: builtins.elem k autoWindows) (builtins.attrNames cfg.auto.thresholds);
+        message = "programs.shmulcode.auto.thresholds: unknown window name(s) \"${lib.concatStringsSep ", " (builtins.filter (k: !(builtins.elem k autoWindows)) (builtins.attrNames cfg.auto.thresholds))}\"; known windows: ${lib.concatStringsSep ", " autoWindows}";
       }
       {
         # D-19 "enabled" rule, enforced for an EXPLICITLY set chain only (D-30):
