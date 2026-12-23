@@ -40,6 +40,9 @@
     { name = "argv-26 --provider= empty"; argv = [ "--provider=" ]; expect = { error = { code = 64; message_contains = [ "--provider" ]; }; }; }
     { name = "argv-27 value is a token"; argv = [ "--model" "--provider" "zai" ]; expect = { error = { code = 64; message_contains = [ "--model" "needs a value" ]; }; }; }
     { name = "argv-28 value is --"; argv = [ "--model" "--" "x" ]; expect = { error = { code = 64; message_contains = [ "--model" "needs a value" ]; }; }; }
+    # WR-04: an empty separated value is the same usage error as `--flag=`
+    { name = "argv-53 --model empty string"; argv = [ "--model" "" "-c" ]; expect = { error = { code = 64; message_contains = [ "--model" "needs a value" ]; }; }; }
+    { name = "argv-54 --provider empty string"; argv = [ "--provider" "" ]; expect = { error = { code = 64; message_contains = [ "--provider" "needs a value" ]; }; }; }
     { name = "argv-29 unknown flag not consumed"; argv = [ "--foo" "--model" "glm-5.4" ]; expect = { model = "glm-5.4"; provider = null; passthrough = [ "--foo" ]; }; }
     { name = "argv-30 accepted misread"; argv = [ "--prompt" "--model" "x" ]; expect = { model = "x"; provider = null; passthrough = [ "--prompt" ]; }; }
     { name = "argv-31 claude id passes"; argv = [ "--model" "claude-opus-9" "--verbose" ]; expect = { model = "claude-opus-9"; provider = null; passthrough = [ "--verbose" ]; }; }

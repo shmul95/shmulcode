@@ -26,7 +26,7 @@
 #   - the subcommand list is fail-open: an unknown leading word is a
 #     prompt/arg, not a subcommand — scanning proceeds normally
 #   - repeated flags: last occurrence wins
-#   - missing value (flag is last, `--flag=`, or the next token is a
+#   - missing value (flag is last, `--flag=`, `--flag ""`, or the next token is a
 #     shmulcode token or `--`) -> rc 64
 
 # Known claude subcommands, kept as data (fail-open allowlist). Inventory from
@@ -65,7 +65,7 @@ shmulcode_args_scan() {
 			return 0
 			;;
 		--model|--provider)
-			if [[ $# -lt 2 ]]; then
+			if [[ $# -lt 2 || -z "${2:-}" ]]; then
 				SHMULCODE_ARGS_ERROR="shmulcode: ${token} needs a value (usage: ${token} <id> or ${token}=<id>)"
 				return 64
 			fi
