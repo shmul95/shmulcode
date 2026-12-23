@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# Live tier/catalog probe (D-12): one 1-token request per distinct (provider, id).
+#
+# Usage: scripts/probe-models.sh [--catalog FILE] [--keyfile id=path]...
+#          [--provider id]... [--bearer] [--latency] [--base id=url]...
+#
+# Key files: --keyfile id=path, or env PROBE_KEYFILE_<ID> (id uppercased).
+# PROBE_CURL overrides the curl binary (offline self-test with a stub).
+# Catalog: --catalog FILE, else `nix eval --json .#lib.catalog` in the repo root.
+#
+# Output: ONLY lines `provider id status [seconds]` on stdout. A provider with
+# no readable key prints `provider - nokey`. Never prints keys, bodies, headers.
+#
+# Status interpretation:
+#   200      valid id
+#   400/404  model rejected (D-14 tier swap allowed)
+#   401/403  auth/platform mismatch (retry with --bearer, record, do NOT swap tiers)
+#   429      quota (inconclusive)
+#   5xx/000  inconclusive
+#
+# Standalone manual tool; never part of `nix flake check` (D-12).
+set -euo pipefail
+set +x
+case ":${SHELLOPTS:-}:" in
+*:xtrace:*)
+	echo "probe-models: refusing to run under xtrace" >&2
+	exit 2
+	;;
+esac
+
+catalog=""
+bearer=0
+latency=0
+providers=()
+declare -A keyfiles=() bases=()
+
+while [[ $# -gt 0 ]]; do
+	case "$1" in
+	--catalog) catalog="${2:?--catalog needs FILE}"; shift 2 ;;
+	--keyfile) kv="${2:?--keyfile needs id=path}"; keyfiles["${kv%%=*}"]="${kv#*=}"; shift 2 ;;
+	--provider) providers+=("${2:?--provider needs id}"); shift 2 ;;
+	--base) kv="${2:?--base needs id=url}"; bases["${kv%%=*}"]="${kv#*=}"; shift 2 ;;
+	--bearer) bearer=1; shift ;;
+	--latency) latency=1; shift ;;
+	-h | --help) sed -n '2,22p' "$0"; exit 0 ;;
+	*) echo "probe-models: unknown argument: $1" >&2; exit 2 ;;
+	esac
+done
+
+curl_bin="${PROBE_CURL:-curl}"
+
+if [[ -z "$catalog" ]]; then
+	repo="$(git rev-parse --show-toplevel)"
+	tmpd="$(mktemp -d)"
+	trap 'rm -rf "$tmpd"' EXIT
+	catalog="$tmpd/catalog.json"
+	(cd "$repo" && nix eval --json .#lib.catalog) >"$catalog" || {
+		echo "probe-models: could not evaluate .#lib.catalog" >&2
+		exit 2
+	}
+fi
+[[ -r "$catalog" ]] || { echo "probe-models: catalog not readable: $catalog" >&2; exit 2; }
+
+# read_key <file> <var> <var2>: mirrors usage_read_key (VAR=, then var2=, then raw line).
+read_key() {
+	local file="$1" var="$2" var2="$3" line="" first="" found="" found2=""
+	[[ -r "$file" ]] || return 1
+	while IFS= read -r line || [[ -n "$line" ]]; do
+		[[ -z "${line//[[:space:]]/}" || "$line" == \#* ]] && continue
+		[[ -z "$first" ]] && first="$line"
+		if [[ "${line#export }" == "$var="* ]]; then
+			found="${line#export }"
+			found="${found#"$var"=}"
+			break
+		fi
+		if [[ -n "$var2" && -z "$found2" && "${line#export }" == "$var2="* ]]; then
+			found2="${line#export }"
+			found2="${found2#"$var2"=}"
+		fi
+	done <"$file"
+	[[ -n "$found" ]] || found="$found2"
+	[[ -n "$found" ]] || found="$first"
+	found="${found%\"}"
+	found="${found#\"}"
+	found="${found%\'}"
+	found="${found#\'}"
+	[[ -n "$found" ]] || return 1
+	printf '%s' "$found"
+}
+
+# cfg_esc: escape for a curl config double-quoted value.
+cfg_esc() {
+	local s="$1"
+	s="${s//\\/\\\\}"
+	s="${s//\"/\\\"}"
+	printf '%s' "$s"
+}
+
+mapfile -t ids < <(jq -r '.providers | to_entries[] | select(.value.baseUrl != null) | .key' "$catalog")
+
+for pid in "${ids[@]}"; do
+	if [[ ${#providers[@]} -gt 0 ]]; then
+		match=0
+		for p in "${providers[@]}"; do [[ "$p" == "$pid" ]] && match=1; done
+		[[ $match -eq 1 ]] || continue
+	fi
+
+	base="$(jq -r --arg p "$pid" '.providers[$p].baseUrl' "$catalog")"
+	[[ -n "${bases[$pid]:-}" ]] && base="${bases[$pid]}"
+	authvar="$(jq -r --arg p "$pid" '.providers[$p].authVar // ""' "$catalog")"
+	keyvar="$(jq -r --arg p "$pid" '.providers[$p].keyVar // ""' "$catalog")"
+
+	upper="${pid^^}"
+	envname="PROBE_KEYFILE_${upper//[^A-Z0-9]/_}"
+	kfile="${keyfiles[$pid]:-${!envname:-}}"
+
+	key=""
+	if [[ -n "$kfile" ]]; then
+		key="$(read_key "$kfile" "${keyvar:-$authvar}" "$authvar" 2>/dev/null)" || key=""
+	fi
+	if [[ -z "$key" ]]; then
+		printf '%s - nokey\n' "$pid"
+		continue
+	fi
+
+	if [[ $bearer -eq 1 || "$authvar" == "ANTHROPIC_AUTH_TOKEN" ]]; then
+		header="Authorization: Bearer $key"
+	else
+		header="x-api-key: $key"
+	fi
+
+	# Tier ids and catalog ids; "[1m]" is a Claude Code client suffix, not an API id.
+	mapfile -t models < <(jq -r --arg p "$pid" \
+		'.providers[$p] | ([.tiers[]? | select(. != null)] + [.models[]?.id]) | map(sub("\\[1m\\]$"; "")) | unique | .[]' "$catalog")
+
+	for model in "${models[@]}"; do
+		body="$(jq -nc --arg m "$model" '{model:$m,max_tokens:1,messages:[{role:"user",content:"hi"}]}')"
+		wfmt='%{http_code}'
+		[[ $latency -eq 1 ]] && wfmt='%{http_code} %{time_total}'
+		out="$(
+			printf 'url = "%s"\nheader = "content-type: application/json"\nheader = "anthropic-version: 2023-06-01"\nheader = "%s"\ndata = "%s"\n' \
+				"$(cfg_esc "${base%/}/v1/messages")" "$(cfg_esc "$header")" "$(cfg_esc "$body")" |
+				"$curl_bin" -K - -sS -o /dev/null -w "$wfmt" --max-time 30 2>/dev/null
+		)" || out=""
+		code="${out%% *}"
+		if [[ ! "$code" =~ ^[0-9]{3}$ ]]; then
+			code="000"
+			out="000"
+		fi
+		if [[ $latency -eq 1 && "$out" == *" "* ]]; then
+			printf '%s %s %s %s\n' "$pid" "$model" "$code" "${out#* }"
+		else
+			printf '%s %s %s\n' "$pid" "$model" "$code"
+		fi
+	done
+done
