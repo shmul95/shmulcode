@@ -17,12 +17,20 @@
 #   providers.<id> = { id, command, baseUrl (presence only, bool),
 #                      tiers (<slot> -> {id, oneM} | null),
 #                      catalog ([{id, oneM}]), globs ([...]) }
+#   auto    = { chain = [<provider id>...], thresholds = { <window name> = <percent>; } }
+#             read by dispatch/resolve.jq's auto branch (absent in older tables;
+#             the resolver then falls back to its built-in defaults).
 #   Tier ids are normalized like catalog entries: a trailing "[1m]" is split
 #   into oneM = true (D-08), so jq never re-parses suffixes. Reconstruct a raw
 #   tier id with: id + (if oneM then "[1m]" else "").
-{ lib, registry }:
+{ lib, registry, auto ? import ./auto-defaults.nix }:
 {
   version = 2;
+  # `--model auto` configuration (Phase 17): ids and integers only, never credentials.
+  auto = {
+    chain = auto.chain;
+    thresholds = auto.thresholds;
+  };
   native = {
     provider = "anthropic";
     aliases = registry.anthropic.native.aliases;
