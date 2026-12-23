@@ -61,25 +61,40 @@ if [[ -z "$catalog" ]]; then
 fi
 [[ -r "$catalog" ]] || { echo "probe-models: catalog not readable: $catalog" >&2; exit 2; }
 
-# read_key <file> <var> <var2>: mirrors usage_read_key (VAR=, then var2=, then raw line).
+# read_key <file> <var> <var2>: same rules as usage_read_key in usage/common.sh
+# (CR-01: never returns another provider's key from a shared file).
 read_key() {
-	local file="$1" var="$2" var2="$3" line="" first="" found="" found2=""
+	local file="$1" var="$2" var2="${3:-}" line="" t="" n="" first="" found="" found2=""
+	local hit=0 hit2=0 lines=0 creds=0
 	[[ -r "$file" ]] || return 1
 	while IFS= read -r line || [[ -n "$line" ]]; do
 		[[ -z "${line//[[:space:]]/}" || "$line" == \#* ]] && continue
+		lines=$((lines + 1))
 		[[ -z "$first" ]] && first="$line"
-		if [[ "${line#export }" == "$var="* ]]; then
-			found="${line#export }"
-			found="${found#"$var"=}"
-			break
-		fi
-		if [[ -n "$var2" && -z "$found2" && "${line#export }" == "$var2="* ]]; then
-			found2="${line#export }"
-			found2="${found2#"$var2"=}"
+		t="${line#export }"
+		if [[ "$t" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
+			n="${t%%=*}"
+			case "$n" in *_KEY | *_TOKEN | *_SECRET) creds=$((creds + 1)) ;; esac
+			if [[ "$n" == "$var" ]]; then
+				found="${t#"$var"=}"
+				hit=1
+				break
+			fi
+			if [[ -n "$var2" && "$n" == "$var2" && $hit2 -eq 0 ]]; then
+				found2="${t#"$var2"=}"
+				hit2=1
+			fi
 		fi
 	done <"$file"
-	[[ -n "$found" ]] || found="$found2"
-	[[ -n "$found" ]] || found="$first"
+	if [[ $hit -eq 0 ]]; then
+		if [[ $hit2 -eq 1 && $creds -eq 1 ]]; then
+			found="$found2"
+		elif [[ $lines -eq 1 && ! "${first#export }" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
+			found="$first"
+		else
+			return 1
+		fi
+	fi
 	found="${found%\"}"
 	found="${found#\"}"
 	found="${found%\'}"

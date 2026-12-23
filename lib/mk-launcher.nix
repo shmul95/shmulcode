@@ -32,14 +32,19 @@
 , keyFile ? null
 , keyVar ? "ANTHROPIC_API_KEY"
 # keyLookupVar: when non-null, a `keyLookupVar=` line is looked up FIRST (a key
-# file shared by several providers), then `keyVar=`, then the raw first line.
-# The value is always exported as `keyVar` (D-04).
+# file shared by several providers). Without it, `keyVar=` is accepted only when
+# it is the file's sole credential assignment, and a raw key only when it is the
+# file's sole line: another provider's key is never used (CR-01). The value is
+# always exported as `keyVar` (D-04).
 , keyLookupVar ? null
 }:
 let
   lib = pkgs.lib;
   # keyFile without an envFile: provider values are all declarative.
   skipEnvFile = keyFile != null && envFile == null;
+  # Key-file lookup (CR-01): the primary var, plus an unambiguous fallback var.
+  keyPrimaryVar = if keyLookupVar != null then keyLookupVar else keyVar;
+  keyFallbackVar = if keyLookupVar != null && keyLookupVar != keyVar then keyVar else null;
   resolver = import ./resolve-env-file.nix { inherit lib; };
   requiredLabels = resolver.requiredLabels requiredVars;
   commandExe = lib.getExe claudePackage;          # absolute store path (CORE-02)
@@ -182,27 +187,50 @@ pkgs.writeShellApplication {
     __kline=""
     __kauth=""
     __kfirst=""
+    __khit=0
+    __khit2=0
+    __klines=0
+    __kcreds=0
     while IFS= read -r __kl || [ -n "$__kl" ]; do
       case "$__kl" in "#"*) continue ;; esac
       [ -n "''${__kl//[[:space:]]/}" ] || continue
+      __klines=$((__klines + 1))
       [ -n "$__kfirst" ] || __kfirst="$__kl"
       __kt="''${__kl#export }"
-      case "$__kt" in
-        ${lib.optionalString (keyLookupVar != null) "\"${keyLookupVar}=\"*) __kline=\"\${__kt#${keyLookupVar}=}\"; break ;;"}
-        "${keyVar}="*) [ -n "$__kauth" ] || __kauth="''${__kt#${keyVar}=}" ;;
-      esac
+      if [[ "$__kt" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
+        __kn="''${__kt%%=*}"
+        case "$__kn" in *_KEY|*_TOKEN|*_SECRET) __kcreds=$((__kcreds + 1)) ;; esac
+        if [ "$__kn" = "${keyPrimaryVar}" ]; then
+          __kline="''${__kt#*=}"; __khit=1; break
+        fi
+        ${lib.optionalString (keyFallbackVar != null) ''
+        if [ "$__kn" = "${keyFallbackVar}" ] && [ "$__khit2" -eq 0 ]; then
+          __kauth="''${__kt#*=}"; __khit2=1
+        fi
+        ''}
+      fi
     done < "$key_file"
-    # Order: lookup var, then authVar, then the raw first non-comment line.
-    [ -n "$__kline" ] || __kline="$__kauth"
-    [ -n "$__kline" ] || __kline="$__kfirst"
+    # CR-01: never take another provider's key from a shared file. Fall back
+    # only when unambiguous: the fallback var as the file's sole credential
+    # assignment, or a raw key as the file's sole non-comment line.
+    if [ "$__khit" -eq 0 ]; then
+      if [ "$__khit2" -eq 1 ] && [ "$__kcreds" -eq 1 ]; then
+        __kline="$__kauth"
+      elif [ "$__klines" -eq 1 ] && ! [[ "''${__kfirst#export }" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
+        __kline="$__kfirst"
+      else
+        echo "${name}: ${keyPrimaryVar} not found in $key_file (shared key files need a ${keyPrimaryVar}= line)" >&2
+        exit 78
+      fi
+    fi
     __kline="''${__kline%\"}"; __kline="''${__kline#\"}"
     __kline="''${__kline%\'}"; __kline="''${__kline#\'}"
     if [ -z "$__kline" ]; then
-      echo "${name}: key file is empty: $key_file" >&2
+      echo "${name}: key file has an empty key: $key_file" >&2
       exit 78
     fi
     export ${keyVar}="$__kline"
-    unset __kl __kline __kfirst __kt __kmode __kauth
+    unset __kl __kline __kfirst __kt __kn __kmode __kauth __khit __khit2 __klines __kcreds
     if [ -n "''${SHMULCODE_DEBUG:-}" ]; then
       echo "${name}: debug: key loaded from $key_file into ${keyVar}" >&2
     fi

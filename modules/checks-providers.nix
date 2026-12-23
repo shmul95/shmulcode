@@ -177,6 +177,14 @@
           [ "$rc" -eq 78 ] || { echo "expected exit 78, got $rc"; exit 1; }
           grep -q 'NOPE_NOT_SET' <<<"$err"
           ! grep -q 'sk-leakcanary' <<<"$err"
+          # CR-01: a shared file without MIMO_API_KEY never yields another
+          # provider's key; the launcher exits 78 before exec.
+          printf 'ANTHROPIC_API_KEY=ak-canary\nDEEPSEEK_API_KEY=dk-canary\n' > /tmp/shmulcode-check-leak
+          set +e; lout="$(${lib.getExe (pkgNamed2 "mimocode")} 2>/dev/null)"; rc=$?
+          err="$(${lib.getExe (pkgNamed2 "mimocode")} 2>&1 >/dev/null)"; set -e
+          [ "$rc" -eq 78 ] || { echo "CR-01: expected exit 78 for shared file without MIMO_API_KEY, got $rc"; exit 1; }
+          grep -q 'MIMO_API_KEY not found' <<<"$err"
+          if grep -q 'canary' <<<"$lout$err"; then echo "CR-01: another provider's key was used"; exit 1; fi
 
           # Catalog JSON: public data only, extraModels merged, no key path.
           jq -e '.version == 1
@@ -305,19 +313,24 @@
           export SHMULCODE_USAGE_CACHE=$PWD/cache8.json CURL_LOG=$PWD/curl8.log
           printf 'ANTHROPIC_API_KEY=ak-secret-3\nZAI_API_KEY=zk-secret-1\nDEEPSEEK_API_KEY=dk-secret-2\n' > shared.key
           printf 'ANTHROPIC_API_KEY=ao-secret-4\n' > only-auth.key
+          printf 'ANTHROPIC_API_KEY=mx-secret-6\nDEEPSEEK_API_KEY=mx-secret-7\n' > mixed.key
           cat > m8.json <<JSON
           {"providers":{
             "zai":{"keyFile":"$PWD/shared.key","keyVar":"ZAI_API_KEY","authVar":"ANTHROPIC_API_KEY","usage":{"kind":"glm-quota","url":"https://glm-ok.test/q","color":"4;5;6"}},
             "deepseek":{"keyFile":"$PWD/shared.key","keyVar":"DEEPSEEK_API_KEY","authVar":"ANTHROPIC_API_KEY","usage":{"kind":"deepseek-balance","url":"https://deepseek.test/b","color":"1;2;3"}},
             "credit":{"keyFile":"$PWD/glm.key","keyVar":"ZAI_API_KEY","authVar":"ANTHROPIC_API_KEY","usage":{"kind":"glm-quota","url":"https://glm-credit.test/q","color":"2;3;4"}},
-            "noplan":{"keyFile":"$PWD/only-auth.key","keyVar":"ZAI_API_KEY","authVar":"ANTHROPIC_API_KEY","usage":{"kind":"glm-quota","url":"https://glm-none.test/q","color":"2;3;4"}}}}
+            "noplan":{"keyFile":"$PWD/only-auth.key","keyVar":"ZAI_API_KEY","authVar":"ANTHROPIC_API_KEY","usage":{"kind":"glm-quota","url":"https://glm-none.test/q","color":"2;3;4"}},
+            "mixed":{"keyFile":"$PWD/mixed.key","keyVar":"ZAI_API_KEY","authVar":"ANTHROPIC_API_KEY","usage":{"kind":"glm-quota","url":"https://glm-ok.test/mixed","color":"2;3;4"}}}}
           JSON
           SHMULCODE_USAGE_MANIFEST=$PWD/m8.json ${um.refresh}/bin/shmulcode-usage-refresh > r8.out 2>&1
           grep -q 'glm-ok.*' curl8.log
           grep 'glm-ok' curl8.log | grep -q 'Authorization: zk-secret-1'
           grep 'deepseek' curl8.log | grep -q 'Authorization: Bearer dk-secret-2'
           grep 'glm-credit' curl8.log | grep -q 'Authorization: rawglm'
+          # single-variable legacy file: unambiguous, so ANTHROPIC_API_KEY= is used
           grep 'glm-none' curl8.log | grep -q 'Authorization: ao-secret-4'
+          # CR-01: a shared file without ZAI_API_KEY sends nothing at all
+          if grep -q 'mixed\|mx-secret' curl8.log; then echo "CR-01: shared file sent another provider's key"; exit 1; fi
           jq -e '(keys | sort) == ["credit","deepseek","zai"]' cache8.json
           # no key value reaches refresh output or the cache
           ! grep -q 'secret' r8.out cache8.json

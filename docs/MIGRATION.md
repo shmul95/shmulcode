@@ -98,9 +98,12 @@ programs.shmulcode.providers = {
 
 - **Shared key file**: one file may hold several per-provider key variables
   (`ZAI_API_KEY=`, `DEEPSEEK_API_KEY=`, `MIMO_API_KEY=`). The launcher looks up
-  the provider's `keyVar` first, then falls back to `ANTHROPIC_API_KEY=`, then
-  to a raw key. Paths shown are placeholders (`/run/agenix/<name>`); never put
-  key material in the flake.
+  the provider's `keyVar` first. Without it, it falls back only when the file is
+  unambiguously single-provider: `ANTHROPIC_API_KEY=` when that is the file's
+  only credential assignment (`*_KEY`/`*_TOKEN`/`*_SECRET`), or a raw key when it
+  is the file's only line. Otherwise it exits 78 and sends nothing: another
+  provider's key is never used. Paths shown are placeholders
+  (`/run/agenix/<name>`); never put key material in the flake.
 - **Models**: `providers.<id>.extraModels = [ "model-id" ]` adds exact ids to the
   catalog; tier overrides use `providers.<id>.models.opus = "..."` (slots
   `default`, `opus`, `sonnet`, `haiku`, `subagent`). The resulting public data
