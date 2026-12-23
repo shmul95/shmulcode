@@ -51,9 +51,35 @@ cache_claude() {
 		 fetched_at: $now, error: null}' "$input_file" 2>/dev/null)" || return 0
 	[[ -n "$cl" ]] || return 0
 
-	# Throttle: an unchanged reading (fetched_at excluded) writes nothing.
-	[[ "$(jq -c 'del(.fetched_at)' <<<"$cl")" == "$(jq -c '.anthropic // null | if . == null then null else del(.fetched_at) end' <<<"$old")" ]] && return 0
-	merged="$(jq -c --argjson c "$cl" '.anthropic = $c | del(.claude)' <<<"$old")" || return 0
+	# A reading with no windows (e.g. `"rate_limits": {}`) carries no
+	# information: write nothing (Phase 17 review iteration 2, WR-01).
+	jq -e '.windows | length > 0' <<<"$cl" >/dev/null 2>&1 || return 0
+
+	# Merge per window, never replace the entry (WR-01): each window may be
+	# absent on its own, so a stored window the new reading does not report is
+	# carried over. A carried window with no resets_at gets one synthesized
+	# from the OLD fetched_at plus the window length (the resolver's age
+	# bound, made explicit, because the entry's fetched_at is about to move).
+	# A carried window whose resets_at has passed is dropped.
+	merged="$(jq -c --argjson c "$cl" --argjson nowe "$(date -u +%s)" '
+		def secs: {"5h": 18000, "7d": 604800};
+		def ts: if type == "number" then . elif type == "string" then (try fromdateiso8601 catch null) else null end;
+		(.anthropic // null) as $oe
+		| (if ($oe | type) == "object" and ($oe.windows | type) == "array" then $oe.windows else [] end) as $ow
+		| (if ($oe | type) == "object" then ($oe.fetched_at | ts) else null end) as $of
+		| ($c.windows | map(.name)) as $seen
+		| [ $ow[]
+		    | select(type == "object" and (.name | type) == "string")
+		    | select(.name as $n | $seen | index($n) | not)
+		    | if .resets_at == null and $of != null and (secs[.name] // null) != null
+		      then .resets_at = $of + secs[.name] else . end
+		    | select((.resets_at | ts) as $r | $r == null or $r > $nowe) ] as $carry
+		| .anthropic = ($c | .windows = ((.windows + $carry) | sort_by(.name as $n | ["5h", "7d"] | index($n) // 99)))
+		| del(.claude)' <<<"$old")" || return 0
+	[[ -n "$merged" ]] || return 0
+
+	# Throttle: an unchanged merged entry (fetched_at excluded) writes nothing.
+	[[ "$(jq -c '.anthropic | del(.fetched_at)' <<<"$merged")" == "$(jq -c '.anthropic // null | if type == "object" then del(.fetched_at) else . end' <<<"$old")" ]] && return 0
 	usage_atomic_write "$cache" "$merged"
 }
 

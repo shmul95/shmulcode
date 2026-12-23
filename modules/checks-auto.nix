@@ -205,6 +205,19 @@
           rec=$(jq -n -c -f "$RESOLVE" --slurpfile table "$REAL" --argjson request "$rq")
           jq -e '.ok == true and .provider == "zai" and (.reason | startswith("auto: anthropic over (7d 97% >= 95%)"))' <<<"$rec" >/dev/null \
             || fail "statusline {} erased the anthropic over reading: $rec"
+          # 13b review iteration 2 WR-01: a PARTIAL rate_limits must not erase
+          # the window it does not report; an empty one must not write at all
+          echo '{"rate_limits":{}}' | SHMULCODE_USAGE_CACHE="$W/sl-cache" ${usagePkgs.statusline}/bin/shmulcode-statusline > /dev/null
+          cmp -s "$W/sl-before" "$W/sl-cache" || fail "statusline rate_limits {} rewrote the cache"
+          echo '{"rate_limits":{"five_hour":{"used_percentage":10,"resets_at":4102444800}}}' \
+            | SHMULCODE_USAGE_CACHE="$W/sl-cache" ${usagePkgs.statusline}/bin/shmulcode-statusline > /dev/null
+          jq -e '.anthropic.windows == [{"name":"5h","pct":10,"resets_at":4102444800},{"name":"7d","pct":97,"resets_at":4102444800}]' "$W/sl-cache" >/dev/null \
+            || fail "partial rate_limits did not merge per window: $(jq -c '.anthropic.windows' "$W/sl-cache")"
+          h "$W/sl-cache" "zai=$W/k1"
+          rq=$(jq -c --argjson a "$HJ" '{model:"auto",provider:null,auto:$a}' <<<'{}')
+          rec=$(jq -n -c -f "$RESOLVE" --slurpfile table "$REAL" --argjson request "$rq")
+          jq -e '.ok == true and .provider == "zai" and (.reason | startswith("auto: anthropic over (7d 97% >= 95%)"))' <<<"$rec" >/dev/null \
+            || fail "partial rate_limits erased the anthropic 7d over reading: $rec"
           pass "auto-choice: helper process cases"
 
           echo "ok - auto-choice: $NCASES fixtures, 9 mutants killed, helper cases"
