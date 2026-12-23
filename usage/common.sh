@@ -20,12 +20,13 @@ usage_expand_path() {
 	printf '%s' "$p"
 }
 
-# usage_read_key <file> <var> — the key from a key file. If the file has a
-# `[export ]VAR=value` line (an env file), that value is used; otherwise the
+# usage_read_key <file> <var> [<var2>] — the key from a key file. If the file has a
+# `[export ]VAR=value` line (an env file), that value is used (then <var2>=,
+# the shared-key-file lookup order, D-04); otherwise the
 # first non-blank, non-comment line is the raw key. Surrounding quotes are
 # stripped. Never prints anything but the key itself.
 usage_read_key() {
-	local file="$1" var="$2" line="" first="" found=""
+	local file="$1" var="$2" var2="${3:-}" line="" first="" found="" found2=""
 	[[ -r "$file" ]] || return 1
 	while IFS= read -r line || [[ -n "$line" ]]; do
 		[[ -z "${line//[[:space:]]/}" || "$line" == \#* ]] && continue
@@ -35,7 +36,12 @@ usage_read_key() {
 			found="${found#"$var"=}"
 			break
 		fi
+		if [[ -n "$var2" && -z "$found2" && "${line#export }" == "$var2="* ]]; then
+			found2="${line#export }"
+			found2="${found2#"$var2"=}"
+		fi
 	done <"$file"
+	[[ -n "$found" ]] || found="$found2"
 	[[ -n "$found" ]] || found="$first"
 	found="${found%\"}"
 	found="${found#\"}"
@@ -43,6 +49,22 @@ usage_read_key() {
 	found="${found#\'}"
 	[[ -n "$found" ]] || return 1
 	printf '%s' "$found"
+}
+
+# D-15: the cache is keyed by provider id. Legacy keys are aliased on read:
+# renamed only when the new key is absent, dropped when both exist.
+# shellcheck disable=SC2016
+USAGE_NORM_JQ='def legacy: {claude:"anthropic", zcode:"zai", deepcode:"deepseek", mimocode:"xiaomi"}; . as $o | reduce (keys[]) as $k ({}; if (legacy[$k] // null) == null then .[$k] = $o[$k] elif ($o | has(legacy[$k])) then . else .[legacy[$k]] = $o[$k] end)'
+
+# id -> legacy twin (empty when none), for writers deleting the old key.
+usage_legacy_of() {
+	case "$1" in
+	anthropic) printf 'claude' ;;
+	zai) printf 'zcode' ;;
+	deepseek) printf 'deepcode' ;;
+	xiaomi) printf 'mimocode' ;;
+	*) printf '' ;;
+	esac
 }
 
 usage_atomic_write() {

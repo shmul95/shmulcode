@@ -143,7 +143,8 @@ let
         let p = providerOf n i;
         in {
           keyFile = if i.keyFile != null then i.keyFile else i.envFile;
-          keyVar = p.authVar;
+          keyVar = if p != null then p.keyVar else "ANTHROPIC_API_KEY";
+          authVar = if p != null then p.authVar else "ANTHROPIC_API_KEY";
           usage = usageOf n i;
         })
       usageInstances;

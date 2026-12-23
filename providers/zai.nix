@@ -19,7 +19,6 @@
   usage = {
     kind = "glm-quota";
     url = "https://open.bigmodel.cn/api/monitor/usage/quota/limit";
-    label = "GL";
     color = "86;182;194";
   };
 }

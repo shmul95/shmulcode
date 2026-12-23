@@ -154,7 +154,9 @@
                  and .providers.deepseek.usage.kind == "deepseek-balance"
                  and .providers.zai.keyFile == "/tmp/shmulcode-check-zkey"
                  and .providers.zai.usage.headers["bigmodel-project"] == "proj-x"
-                 and .providers.zai.usage.label == "GL"
+                 and .providers.zai.keyVar == "ZAI_API_KEY"
+                 and .providers.zai.authVar == "ANTHROPIC_API_KEY"
+                 and ([.providers[].usage | has("label")] | any | not)
                  and (.providers | has("xiaomi") | not)' ${um.manifest}
           ! grep -q 'sk-zzzzzzzz' ${um.manifest}
 
@@ -207,20 +209,22 @@
           printf 'rawglm\n' > glm.key
           cat > m.json <<JSON
           {"providers":{
-            "deepcode":{"keyFile":"$PWD/ds.key","usage":{"kind":"deepseek-balance","url":"https://deepseek.test/b","label":"DS","color":"1;2;3"}},
-            "zcode":{"keyFile":"$PWD/glm.key","usage":{"kind":"glm-quota","url":"https://glm-ok.test/q","label":"GL","color":"4;5;6"}},
-            "credit":{"keyFile":"$PWD/glm.key","usage":{"kind":"glm-quota","url":"https://glm-credit.test/q?type=2","label":"GC","color":"2;3;4","headers":{"bigmodel-organization":"org-1","bigmodel-project":"proj-1"}}},
-            "noplan":{"keyFile":"$PWD/glm.key","usage":{"kind":"glm-quota","url":"https://glm-none.test/q","label":"GN","color":"7;8;9"}},
-            "nokey":{"keyFile":"$PWD/missing","usage":{"kind":"glm-quota","url":"https://glm-ok.test/q","label":"NK","color":"7;8;9"}}}}
+            "deepseek":{"keyFile":"$PWD/ds.key","usage":{"kind":"deepseek-balance","url":"https://deepseek.test/b","color":"1;2;3"}},
+            "zai":{"keyFile":"$PWD/glm.key","usage":{"kind":"glm-quota","url":"https://glm-ok.test/q","color":"4;5;6"}},
+            "credit":{"keyFile":"$PWD/glm.key","usage":{"kind":"glm-quota","url":"https://glm-credit.test/q?type=2","color":"2;3;4","headers":{"bigmodel-organization":"org-1","bigmodel-project":"proj-1"}}},
+            "noplan":{"keyFile":"$PWD/glm.key","usage":{"kind":"glm-quota","url":"https://glm-none.test/q","color":"7;8;9"}},
+            "nokey":{"keyFile":"$PWD/missing","usage":{"kind":"glm-quota","url":"https://glm-ok.test/q","color":"7;8;9"}}}}
           JSON
           export SHMULCODE_USAGE_MANIFEST=$PWD/m.json SHMULCODE_USAGE_CACHE=$PWD/cache.json
           export SHMULCODE_CURL=$PWD/bin/curl
           export CURL_LOG=$PWD/curl.log
+          strip() { sed 's/\x1b\[[0-9;]*m//g'; }
 
           ${um.refresh}/bin/shmulcode-usage-refresh
-          jq -e '(keys | sort) == ["credit","deepcode","zcode"]
-                 and .deepcode.cny == "8.93"
-                 and .zcode.windows[0].pct == 100 and .zcode.windows[1].pct == 67' cache.json
+          jq -e '(keys | sort) == ["credit","deepseek","zai"]
+                 and .deepseek.cny == "8.93"
+                 and .zai.windows[0].pct == 100 and .zai.windows[1].pct == 67
+                 and ([.[] | .source == "refresh" and (.fetched_at | type == "string")] | all)' cache.json
           # credit plan: windows by unit (weekly listed first), pct = currentValue/usage
           jq -e '.credit.windows[0].name == "5h" and .credit.windows[0].pct == 46.5
                  and .credit.windows[1].name == "7d" and .credit.windows[1].pct == 10' cache.json
@@ -231,7 +235,7 @@
           # a failing fetch keeps the previous values and records the error
           sed -i 's/glm-ok/glm-broken/' m.json
           ${um.refresh}/bin/shmulcode-usage-refresh
-          jq -e '.zcode.windows[0].pct == 100 and .zcode.error == "fetch failed"' cache.json
+          jq -e '.zai.windows[0].pct == 100 and .zai.error == "fetch failed"' cache.json
 
           # status line: wrapped output first, usage on its own second line, bars
           export SHMULCODE_USAGE_CACHE=$PWD/cache2.json
@@ -240,11 +244,83 @@
           test "$(sed -n 1p o.txt)" = ORIGINAL
           sed -n 2p o.txt | grep -q '████░░░░░░ 42%'
           sed -n 2p o.txt | grep -q '█░░░░░░░░░ 17%'
-          jq -e '.claude.windows | length == 2' cache2.json
+          sed -n 2p o.txt | strip | grep -q '^anthropic'
+          jq -e '.anthropic.windows | length == 2' cache2.json
+          jq -e '.anthropic.source == "statusline" and has("claude") == false' cache2.json
 
           # opt-out restores a byte-identical passthrough
           echo '{}' | SHMULCODE_STATUSLINE_USAGE=0 ${um.statusline}/bin/shmulcode-statusline echo ORIGINAL > o2.txt
           test "$(cat o2.txt)" = ORIGINAL
+
+          # --- D-15 legacy keys -------------------------------------------
+          now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          win() { echo "{\"kind\":\"windows\",\"color\":\"1;2;3\",\"windows\":[{\"name\":\"5h\",\"pct\":$1}],\"fetched_at\":\"$now\",\"error\":null}"; }
+          bal="{\"kind\":\"balance\",\"color\":\"1;2;3\",\"cny\":\"8.93\",\"fetched_at\":\"$now\",\"error\":null}"
+          export SHMULCODE_STATUSLINE_NOCACHE=1
+
+          # (a) legacy-only keys render one segment per provider, labelled by id
+          export SHMULCODE_USAGE_CACHE=$PWD/cache3.json
+          echo "{\"claude\":$(win 33),\"deepcode\":$bal}" > cache3.json
+          echo '{}' | ${um.statusline}/bin/shmulcode-statusline echo ORIGINAL | sed -n 2p | strip > l3.txt
+          test "$(grep -o 'anthropic' l3.txt | wc -l)" -eq 1
+          test "$(grep -o 'deepseek' l3.txt | wc -l)" -eq 1
+          ! grep -qw 'CL\|GL\|DS' l3.txt
+          grep -q '33%' l3.txt
+
+          # (b) both keys: the new one wins, the legacy one is not rendered
+          export SHMULCODE_USAGE_CACHE=$PWD/cache4.json
+          echo "{\"claude\":$(win 11),\"anthropic\":$(win 77)}" > cache4.json
+          echo '{}' | ${um.statusline}/bin/shmulcode-statusline echo ORIGINAL | sed -n 2p | strip > l4.txt
+          test "$(grep -o 'anthropic' l4.txt | wc -l)" -eq 1
+          grep -q '77%' l4.txt
+          ! grep -q '11%' l4.txt
+          unset SHMULCODE_STATUSLINE_NOCACHE
+
+          # (c) refresh over a legacy-only entry leaves the id key alone
+          export SHMULCODE_USAGE_CACHE=$PWD/cache5.json
+          echo "{\"deepcode\":$bal}" > cache5.json
+          cat > m5.json <<JSON
+          {"providers":{"deepseek":{"keyFile":"$PWD/ds.key","usage":{"kind":"deepseek-balance","url":"https://deepseek.test/b","color":"1;2;3"}}}}
+          JSON
+          SHMULCODE_USAGE_MANIFEST=$PWD/m5.json ${um.refresh}/bin/shmulcode-usage-refresh
+          jq -e 'keys == ["deepseek"] and .deepseek.source == "refresh"' cache5.json
+
+          # (d) drop_entry removes the id and its legacy twin
+          export SHMULCODE_USAGE_CACHE=$PWD/cache6.json
+          echo "{\"deepcode\":$bal,\"deepseek\":$bal}" > cache6.json
+          cat > m6.json <<JSON
+          {"providers":{"deepseek":{"keyFile":"$PWD/missing","usage":{"kind":"deepseek-balance","url":"https://deepseek.test/b","color":"1;2;3"}}}}
+          JSON
+          SHMULCODE_USAGE_MANIFEST=$PWD/m6.json ${um.refresh}/bin/shmulcode-usage-refresh
+          jq -e 'keys == []' cache6.json
+
+          # statusline writer deletes the legacy claude twin in the same write
+          export SHMULCODE_USAGE_CACHE=$PWD/cache7.json
+          echo "{\"claude\":$(win 5)}" > cache7.json
+          echo '{"rate_limits":{"five_hour":{"used_percentage":42,"resets_at":1}}}' \
+            | ${um.statusline}/bin/shmulcode-statusline echo ORIGINAL > /dev/null
+          jq -e 'keys == ["anthropic"] and .anthropic.source == "statusline"' cache7.json
+
+          # (e) D-04: one shared key file, distinct keyVar per provider
+          export SHMULCODE_USAGE_CACHE=$PWD/cache8.json CURL_LOG=$PWD/curl8.log
+          printf 'ANTHROPIC_API_KEY=ak-secret-3\nZAI_API_KEY=zk-secret-1\nDEEPSEEK_API_KEY=dk-secret-2\n' > shared.key
+          printf 'ANTHROPIC_API_KEY=ao-secret-4\n' > only-auth.key
+          cat > m8.json <<JSON
+          {"providers":{
+            "zai":{"keyFile":"$PWD/shared.key","keyVar":"ZAI_API_KEY","authVar":"ANTHROPIC_API_KEY","usage":{"kind":"glm-quota","url":"https://glm-ok.test/q","color":"4;5;6"}},
+            "deepseek":{"keyFile":"$PWD/shared.key","keyVar":"DEEPSEEK_API_KEY","authVar":"ANTHROPIC_API_KEY","usage":{"kind":"deepseek-balance","url":"https://deepseek.test/b","color":"1;2;3"}},
+            "credit":{"keyFile":"$PWD/glm.key","keyVar":"ZAI_API_KEY","authVar":"ANTHROPIC_API_KEY","usage":{"kind":"glm-quota","url":"https://glm-credit.test/q","color":"2;3;4"}},
+            "noplan":{"keyFile":"$PWD/only-auth.key","keyVar":"ZAI_API_KEY","authVar":"ANTHROPIC_API_KEY","usage":{"kind":"glm-quota","url":"https://glm-none.test/q","color":"2;3;4"}}}}
+          JSON
+          SHMULCODE_USAGE_MANIFEST=$PWD/m8.json ${um.refresh}/bin/shmulcode-usage-refresh > r8.out 2>&1
+          grep -q 'glm-ok.*' curl8.log
+          grep 'glm-ok' curl8.log | grep -q 'Authorization: zk-secret-1'
+          grep 'deepseek' curl8.log | grep -q 'Authorization: Bearer dk-secret-2'
+          grep 'glm-credit' curl8.log | grep -q 'Authorization: rawglm'
+          grep 'glm-none' curl8.log | grep -q 'Authorization: ao-secret-4'
+          jq -e '(keys | sort) == ["credit","deepseek","zai"]' cache8.json
+          # no key value reaches refresh output or the cache
+          ! grep -q 'secret' r8.out cache8.json
           touch $out
         '';
     };

@@ -26,23 +26,23 @@ exec 9>"$cache.lock" || exit 0
 flock 9
 
 old_cache() {
-	if [[ -s "$cache" ]] && jq -e . "$cache" >/dev/null 2>&1; then cat "$cache"; else printf '{}'; fi
+	if [[ -s "$cache" ]] && jq -e . "$cache" >/dev/null 2>&1; then jq -c "$USAGE_NORM_JQ" "$cache"; else printf '{}'; fi
 }
 
 drop_entry() {
 	local new
-	new="$(jq -c --arg p "$1" 'del(.[$p])' <<<"$(old_cache)")" && usage_atomic_write "$cache" "$new"
+	new="$(jq -c --arg p "$1" --arg l "$(usage_legacy_of "$1")" 'del(.[$p], .[$l])' <<<"$(old_cache)")" && usage_atomic_write "$cache" "$new"
 }
 
 record_error() {
 	local provider="$1" msg="$2" meta="$3" new
-	new="$(jq -c --arg p "$provider" --arg e "$msg" --argjson m "$meta" '
-		.[$p] = ((.[$p] // $m) + {error: $e})' <<<"$(old_cache)")" && usage_atomic_write "$cache" "$new"
+	new="$(jq -c --arg p "$provider" --arg l "$(usage_legacy_of "$provider")" --arg e "$msg" --argjson m "$meta" '
+		.[$p] = ((.[$p] // $m) + {error: $e}) | del(.[$l])' <<<"$(old_cache)")" && usage_atomic_write "$cache" "$new"
 }
 
 store() {
 	local new
-	new="$(jq -c --arg p "$1" --argjson e "$2" '.[$p] = $e' <<<"$(old_cache)")" && usage_atomic_write "$cache" "$new"
+	new="$(jq -c --arg p "$1" --arg l "$(usage_legacy_of "$1")" --argjson e "$2" '.[$p] = $e | del(.[$l])' <<<"$(old_cache)")" && usage_atomic_write "$cache" "$new"
 }
 
 # --- kind handlers: each prints the normalised entry on success -----------
@@ -80,13 +80,13 @@ fetch_glm_quota() {
 		    | map(select(.name != null and .pct != null)) | unique_by(.name))} end' <<<"$body" 2>/dev/null || return 11
 }
 
-while IFS=$'\x1f' read -r name kind url label color keyfile keyvar headers; do
+while IFS=$'\x1f' read -r name kind url color keyfile keyvar authvar headers; do
 	[[ -n "$name" ]] || continue
 	hdr_args=()
 	while IFS= read -r h; do [[ -n "$h" ]] && hdr_args+=(-H "$h"); done < <(jq -r 'to_entries[] | "\(.key): \(.value)"' <<<"${headers:-{\}}")
-	meta="$(jq -cn --arg k "$kind" --arg l "$label" --arg c "$color" \
+	meta="$(jq -cn --arg k "$kind" --arg l "$name" --arg c "$color" \
 		'{kind: (if $k == "deepseek-balance" then "balance" else "windows" end), label: $l, color: $c}')"
-	key="$(usage_read_key "$(usage_expand_path "$keyfile")" "$keyvar")" || {
+	key="$(usage_read_key "$(usage_expand_path "$keyfile")" "$keyvar" "$authvar")" || {
 		drop_entry "$name"
 		continue
 	}
@@ -102,7 +102,7 @@ while IFS=$'\x1f' read -r name kind url label color keyfile keyvar headers; do
 	esac
 	unset key
 	case "$rc" in
-	0) store "$name" "$(jq -c --argjson m "$meta" --arg now "$now" '$m + . + {fetched_at: $now, error: null}' <<<"$data")" ;;
+	0) store "$name" "$(jq -c --argjson m "$meta" --arg now "$now" '$m + . + {fetched_at: $now, source: "refresh", error: null}' <<<"$data")" ;;
 	12) drop_entry "$name" ;;
 	11)
 		echo "shmulcode-usage-refresh: $name: malformed response" >&2
@@ -114,7 +114,7 @@ while IFS=$'\x1f' read -r name kind url label color keyfile keyvar headers; do
 		;;
 	esac
 done < <(jq -r '.providers | to_entries[] | select(.value.usage != null)
-	| [.key, .value.usage.kind, .value.usage.url, .value.usage.label, .value.usage.color,
-	   (.value.keyFile // ""), (.value.keyVar // "ANTHROPIC_API_KEY"), ((.value.usage.headers // {}) | tojson)] | map(tostring) | join("\u001f")' "$manifest")
+	| [.key, .value.usage.kind, .value.usage.url, .value.usage.color,
+	   (.value.keyFile // ""), (.value.keyVar // .value.authVar // "ANTHROPIC_API_KEY"), (.value.authVar // .value.keyVar // "ANTHROPIC_API_KEY"), ((.value.usage.headers // {}) | tojson)] | map(tostring) | join("\u001f")' "$manifest")
 
 exit 0

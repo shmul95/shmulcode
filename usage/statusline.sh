@@ -3,7 +3,7 @@
 #   statusLine.command = shmulcode-statusline <existing statusline command...>
 #
 # 1. Reads the statusline stdin JSON, caches Claude's documented
-#    `.rate_limits` (five_hour / seven_day) as the `claude` provider entry.
+#    `.rate_limits` (five_hour / seven_day) as the `anthropic` provider entry.
 # 2. Feeds the SAME bytes to the wrapped command and returns its output and
 #    exit status.
 # 3. Appends a second line with one segment per cached provider: GSD-style
@@ -27,19 +27,19 @@ cache_claude() {
 	exec 8>"$cache.lock" 2>/dev/null || return 0
 	flock -w 1 8 2>/dev/null || return 0
 
-	if [[ -s "$cache" ]] && jq -e . "$cache" >/dev/null 2>&1; then old="$(cat "$cache")"; else old="{}"; fi
+	if [[ -s "$cache" ]] && jq -e . "$cache" >/dev/null 2>&1; then old="$(jq -c "$USAGE_NORM_JQ" "$cache")"; else old="{}"; fi
 
 	# No rate_limits (non-subscriber plan): drop a stale Claude entry.
 	if ! jq -e '.rate_limits' "$input_file" >/dev/null 2>&1; then
-		if jq -e '.claude' <<<"$old" >/dev/null 2>&1; then
-			merged="$(jq -c 'del(.claude)' <<<"$old")" && usage_atomic_write "$cache" "$merged"
+		if jq -e '.anthropic // .claude' <<<"$old" >/dev/null 2>&1; then
+			merged="$(jq -c 'del(.anthropic, .claude)' <<<"$old")" && usage_atomic_write "$cache" "$merged"
 		fi
 		return 0
 	fi
 
 	now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 	cl="$(jq -c --arg now "$now" '
-		{kind: "windows", label: "CL", color: "217;119;87",
+		{kind: "windows", label: "anthropic", color: "217;119;87", source: "statusline",
 		 windows: [
 		   {name: "5h", pct: (.rate_limits.five_hour.used_percentage // null), resets_at: (.rate_limits.five_hour.resets_at // null)},
 		   {name: "7d", pct: (.rate_limits.seven_day.used_percentage // null), resets_at: (.rate_limits.seven_day.resets_at // null)}
@@ -48,8 +48,8 @@ cache_claude() {
 	[[ -n "$cl" ]] || return 0
 
 	# Throttle: an unchanged reading (fetched_at excluded) writes nothing.
-	[[ "$(jq -c 'del(.fetched_at)' <<<"$cl")" == "$(jq -c '.claude // null | if . == null then null else del(.fetched_at) end' <<<"$old")" ]] && return 0
-	merged="$(jq -c --argjson c "$cl" '.claude = $c' <<<"$old")" || return 0
+	[[ "$(jq -c 'del(.fetched_at)' <<<"$cl")" == "$(jq -c '.anthropic // null | if . == null then null else del(.fetched_at) end' <<<"$old")" ]] && return 0
+	merged="$(jq -c --argjson c "$cl" '.anthropic = $c | del(.claude)' <<<"$old")" || return 0
 	usage_atomic_write "$cache" "$merged"
 }
 
@@ -73,16 +73,18 @@ render_jq='
 		then col($p.color; $p.label + " " + mark($p) + "≈\((($p.usd | tonumber) * ($rate | tonumber) * 100 | round) / 100)元")
 		elif ($p.error // "") != "" then col($p.color // "150;150;150"; ($p.label // "?") + " !")
 		else empty end;
-	[ to_entries | sort_by(.key)[] | seg(.value) ] | join("  ")'
+	[ to_entries | sort_by(.key)[] | seg(.value + {label: .key}) ] | join("  ")'
 
 usage_line() {
 	local cache
 	cache="$(usage_cache_file)"
 	[[ -s "$cache" ]] || return 0
-	jq -r --argjson now "$(date +%s)" --arg rate "${SHMULCODE_CNY_PER_USD:-7.1}" "$render_jq" "$cache" 2>/dev/null || true
+	jq -c "$USAGE_NORM_JQ" "$cache" 2>/dev/null \
+		| jq -r --argjson now "$(date +%s)" --arg rate "${SHMULCODE_CNY_PER_USD:-7.1}" "$render_jq" 2>/dev/null || true
 }
 
-cache_claude
+# SHMULCODE_STATUSLINE_NOCACHE=1 (test seam): render only, never write the cache.
+[[ "${SHMULCODE_STATUSLINE_NOCACHE:-0}" == "1" ]] || cache_claude
 
 if (($#)); then
 	out_file="$(mktemp)" || { "$@" <"$input_file"; exit $?; }

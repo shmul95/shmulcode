@@ -17,7 +17,6 @@
   usage = {
     kind = "deepseek-balance";
     url = "https://api.deepseek.com/user/balance";
-    label = "DS";
     color = "77;107;254";
   };
 }
