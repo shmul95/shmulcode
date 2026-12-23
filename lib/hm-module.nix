@@ -481,6 +481,10 @@ in
         message = "programs.shmulcode: providers.<id>.extraModels entries must be valid model ids that do not collide with native Claude aliases or claude-* ids (offenders: ${lib.concatStringsSep ", " (lib.concatMap (n: map (e: "${n}:${e}") (builtins.filter (e: !(collisions.validModelId e) || collisions.idCollides e) cfg.providers.${n}.extraModels)) instanceNames)})";
       }
       {
+        assertion = !(builtins.any (n: builtins.elem n [ "mimocode" "deepcode" "zcode" ]) instanceNames);
+        message = "programs.shmulcode.providers: legacy id (${lib.concatStringsSep ", " (builtins.filter (n: builtins.elem n [ "mimocode" "deepcode" "zcode" ]) instanceNames)}); use xiaomi/deepseek/zai (see docs/MIGRATION.md)";
+      }
+      {
         assertion = builtins.all (n: !(cfg.providers.${n}.usage ? label)) instanceNames;
         message = "programs.shmulcode: providers.<id>.usage.label is not supported; usage segments are labelled by provider id";
       }
