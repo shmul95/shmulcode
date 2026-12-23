@@ -113,6 +113,12 @@
     { name = "res-38 empty request -> passthrough record"; request = { model = null; provider = null; }; expect = { ok = true; record = { v = 1; ok = true; provider = null; model = null; tier = null; native = false; warning = null; auto = false; }; }; }
     { name = "res-39 auto + unknown provider -> 64"; request = { model = "auto"; provider = "bogus"; }; expect = { ok = false; code = 64; message_contains = [ "bogus" "anthropic" "zai" ]; }; }
     { name = "res-40 auto + native provider marker"; request = { model = "auto"; provider = "anthropic"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "anthropic"; model = "auto"; tier = null; native = true; warning = null; auto = true; }; }; }
+    # WR-03: CR/LF in a request value never splits the one-line message or
+    # warning (the harness also asserts no CR/LF in every case's lines); the
+    # record keeps the value as typed.
+    { name = "res-41 newline in unknown model -> 65 one line"; request = { model = "a\nb"; provider = null; }; expect = { ok = false; code = 65; message_contains = [ "'a b'" ]; }; }
+    { name = "res-42 newline in provider -> 64 one line"; request = { model = null; provider = "bo\ngus"; }; expect = { ok = false; code = 64; message_contains = [ "'bo gus'" ]; }; }
+    { name = "res-43 CR in model warning stays one line"; request = { model = "x\ry"; provider = "zai"; }; expect = { ok = true; record = { v = 1; ok = true; provider = "zai"; model = "x\ry"; tier = null; native = false; warning = "shmulcode: model 'x y' is not in the zai catalog — passing it through unverified"; auto = false; }; }; }
   ];
 
   # Synthetic two-provider overlap: proves exit 66 without touching real data

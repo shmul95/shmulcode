@@ -108,6 +108,10 @@
             req=$(jq -c '{model: (.request.model // null), provider: (.request.provider // null)}' <<<"''${c}")
             rec=$(jq -n -c -f "''${RESOLVE}" --slurpfile table "''${tab}" --argjson request "''${req}") \
               || fail "$(jq -r '.name' <<<"''${c}"): jq crashed"
+            # WR-03: every message/warning is exactly one line, whatever the input
+            jq -en --argjson rec "''${rec}" '
+              [$rec.message, $rec.warning] | map(select(. != null) | test("[\r\n]")) | any | not
+            ' >/dev/null || fail "$(jq -r '.name' <<<"''${c}"): message/warning spans lines: ''${rec}"
             jq -en --argjson rec "''${rec}" --argjson want "$(jq -c '.expect' <<<"''${c}")" '
               if $want.ok == true
               then $rec == $want.record

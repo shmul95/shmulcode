@@ -25,6 +25,12 @@
 # ---- native semantics: exact jq mirror of lib/collisions.nix ----
 def stripOneM: sub("\\[1m\\]$"; "");
 
+# WR-03: argv tokens may carry CR/LF; every request value interpolated into a
+# message or warning is flattened so the frozen "exactly one stderr line"
+# contract holds for hostile input too. Record fields (model/provider) keep
+# the value as typed — only the human-readable lines are sanitized.
+def oneline: gsub("[\\r\\n]+"; " ");
+
 # Escape every regex metacharacter (mirror of lib.escapeRegex usage), then
 # turn a glob into an ANCHORED matcher (mirror of collisions.globToRegex +
 # builtins.match). "glm-*" matches "glm-9.9" but not "GLM-5.4".
@@ -66,7 +72,7 @@ $table[0] as $tab
 | if $model == null and $prov == null then
     ok(null; null; null; false; null)
   elif $prov != null and ($known | index($prov)) == null then
-    err(64; "shmulcode: unknown provider '\($prov)' — known providers: \($known | join(", "))")
+    err(64; "shmulcode: unknown provider '\($prov | oneline)' — known providers: \($known | join(", "))")
   elif $model == "auto" then
     { v: 1, ok: true, provider: $prov, model: "auto", tier: null,
       native: ($prov == $nat.provider), warning: null, auto: true }
@@ -75,7 +81,7 @@ $table[0] as $tab
     elif $isAlias then ok($prov; $model; $slot; true; null)
     elif $isClaudeId then ok($prov; $model; null; true; null)
     else ok($prov; $model; null; true;
-            "shmulcode: model '\($model)' is not a known \($prov) model — passing it through unverified")
+            "shmulcode: model '\($model | oneline)' is not a known \($prov | oneline) model — passing it through unverified")
     end
   elif $prov != null then
     if $model == null then
@@ -85,7 +91,7 @@ $table[0] as $tab
         elif $t.opus != null then
           ok($prov; $t.opus.id + (if $t.opus.oneM then "[1m]" else "" end); "opus"; false; null)
         else
-          err(64; "shmulcode: provider '\($prov)' has neither a default nor an opus model configured")
+          err(64; "shmulcode: provider '\($prov | oneline)' has neither a default nor an opus model configured")
         end
     elif $isAlias then
       $tab.providers[$prov].tiers as $t
@@ -93,23 +99,23 @@ $table[0] as $tab
       | if $slot != null and $t[$a] != null then
           ok($prov; $model; $a; false; null)
         else
-          err(64; "shmulcode: provider '\($prov)' has no '\($a)' tier configured")
+          err(64; "shmulcode: provider '\($prov | oneline)' has no '\($a | oneline)' tier configured")
         end
     elif $isClaudeId then
       ok($prov; $model; null; false;
-         "shmulcode: '\($model)' is not a \($prov) model — passing it through unverified")
+         "shmulcode: '\($model | oneline)' is not a \($prov | oneline) model — passing it through unverified")
     elif ($hits | index($prov)) != null then
       ok($prov; $model; null; false; null)
     else
       ok($prov; $model; null; false;
-         "shmulcode: model '\($model)' is not in the \($prov) catalog — passing it through unverified")
+         "shmulcode: model '\($model | oneline)' is not in the \($prov | oneline) catalog — passing it through unverified")
     end
   elif $isAlias or $isClaudeId then
     ok($nat.provider; $model; $slot; true; null)
   elif ($hits | length) == 1 then
     ok($hits[0]; $model; null; false; null)
   elif ($hits | length) >= 2 then
-    err(66; "shmulcode: ambiguous model '\($model)': offered by providers: \($hits | join(", ")) — pick one with --provider <id>")
+    err(66; "shmulcode: ambiguous model '\($model | oneline)': offered by providers: \($hits | join(", ")) — pick one with --provider <id>")
   else
-    err(65; "shmulcode: unknown model '\($model)' — no provider offers it and no --provider was given")
+    err(65; "shmulcode: unknown model '\($model | oneline)' — no provider offers it and no --provider was given")
   end
