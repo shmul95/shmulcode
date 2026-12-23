@@ -1,7 +1,7 @@
 # Phase 17: auto-choice proof. Runs the fixture table (tests/auto-cases.nix)
 # through the REAL dispatch/resolve.jq with the dispatcher's invocation
 # (request.auto forwarded), enforces purity / one-line / no-path invariants,
-# proves the fixture loop is not vacuous with seven mutated copies of the
+# proves the fixture loop is not vacuous with nine mutated copies of the
 # resolver, and exercises dispatch/auto-inputs.sh at process level.
 # Negative assertions are fatal (CR-03). Fixtures, not the live cache, are
 # the proof.
@@ -123,7 +123,9 @@
           mutate M5 'index(true)' 'rindex(true)'
           mutate M6 'if $r != null and $at != null and $r <= $at then 0 else $p end' '$p'
           mutate M7 '(isnan | not) and (isinfinite | not)' 'true'
-          pass "auto-choice: pure fixtures (7 mutants killed)"
+          mutate M8 '($at - $f) > windowSecs' '($at - $f) >= windowSecs'
+          mutate M9 'if $r == null and $f != null' 'if false and $f != null'
+          pass "auto-choice: pure fixtures (9 mutants killed)"
 
           # ---- helper process cases (D-23) ----
           H="$PWD/helper.sh"
@@ -201,7 +203,7 @@
             || fail "statusline {} erased the anthropic over reading: $rec"
           pass "auto-choice: helper process cases"
 
-          echo "ok - auto-choice: $NCASES fixtures, 7 mutants killed, helper cases"
+          echo "ok - auto-choice: $NCASES fixtures, 9 mutants killed, helper cases"
           touch "$out"
         '';
     };

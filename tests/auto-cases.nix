@@ -8,7 +8,10 @@ let
   now = 1800000000;
   win = name: pct: { inherit name pct; resets_at = null; };
   winR = name: pct: r: { inherit name pct; resets_at = r; };
-  windows = ws: { kind = "windows"; windows = ws; fetched_at = "2026-12-23T10:00:00Z"; error = null; };
+  # fetched_at one minute before `now`: fresh, so the WR-01 age bound (null
+  # resets_at + fetched_at older than the window) does not apply by default.
+  windows = ws: { kind = "windows"; windows = ws; fetched_at = "2027-01-15T07:59:00Z"; error = null; };
+  windowsAt = f: ws: (windows ws) // { fetched_at = f; };
   balance = usd: cny: { kind = "balance"; inherit usd cny; fetched_at = "2026-12-23T10:00:00Z"; error = null; };
   allCred = [ "anthropic" "zai" "deepseek" ];
   req = usage: { model = "auto"; provider = null; auto = { inherit usage now; configured = allCred; }; };
@@ -38,6 +41,7 @@ in
     real-custom = { registry = "real"; auto = { chain = [ "deepseek" "zai" ]; thresholds = { "5h" = 50; }; }; };
     real-nonative = { registry = "real"; auto = { chain = [ "zai" "deepseek" ]; thresholds = { "5h" = 90; "7d" = 95; }; }; };
     real-nlkey = { registry = "real"; auto = { chain = [ "anthropic" "zai" ]; thresholds = { "7d\nX" = 95; }; }; };
+    real-30d = { registry = "real"; auto = { chain = [ "anthropic" "zai" ]; thresholds = { "30d" = 90; }; }; };
     synth-default = { registry = "synth"; auto = null; };
     synth-ab = { registry = "synth"; auto = { chain = [ "alpha" "beta" ]; thresholds = { "5h" = 90; }; }; };
     synth-empty = { registry = "synth"; auto = { chain = [ "zai" ]; thresholds = { "5h" = 90; }; }; };
@@ -78,6 +82,17 @@ in
     (okc "a28 now is a string -> treated as null" "real" ((req { anthropic = windows [ (win "7d" 10) ]; }) // { auto = { usage = { anthropic = windows [ (win "7d" 10) ]; }; now = "x"; configured = allCred; }; }) anthOk)
     (okc "a29 table thresholds/chain malformed (real-badauto) -> built-in defaults" "real-badauto" (req (a7 97)) (zai null zaiOk7))
     (okc "a30 older table without auto (real-bare)" "real-bare" (req (a7 97)) (zai null zaiOk7))
+
+    # ---- WR-01: null resets_at ages out after one window length since fetched_at ----
+    (okc "w01 5h null resets, fetched 5h+1s ago -> 0%" "real" (req { anthropic = windowsAt "2027-01-15T02:59:59Z" [ (win "5h" 99) ]; }) anthOk)
+    (okc "w02 5h null resets, fetched exactly 5h ago stays over" "real" (req { anthropic = windowsAt (now - 18000) [ (win "5h" 99) ]; zai = zUnder; }) (zai null "auto: anthropic over (5h 99% >= 90%); zai ok"))
+    (okc "w03 7d null resets, fetched 7d+1s ago -> 0%" "real" (req { anthropic = windowsAt "2027-01-08T07:59:59Z" [ (win "7d" 99) ]; }) anthOk)
+    (okc "w04 7d null resets, fetched exactly 7d ago stays over" "real" (req { anthropic = windowsAt "2027-01-08T08:00:00Z" [ (win "7d" 99) ]; zai = zUnder; }) (zai null "auto: anthropic over (7d 99% >= 95%); zai ok"))
+    (okc "w05 7d null resets, 6d old stays over" "real" (req { anthropic = windowsAt (now - 518400) [ (win "7d" 99) ]; zai = zUnder; }) (zai null "auto: anthropic over (7d 99% >= 95%); zai ok"))
+    (okc "w06 stale fetched_at but now null stays over" "real" ((req { }) // { auto = { usage = { anthropic = windowsAt "2020-01-01T00:00:00Z" [ (win "7d" 99) ]; zai = zUnder; }; now = null; configured = allCred; }; }) (zai null "auto: anthropic over (7d 99% >= 95%); zai ok"))
+    (okc "w07 no fetched_at stays over" "real" (req { anthropic = { kind = "windows"; windows = [ (win "7d" 99) ]; }; zai = zUnder; }) (zai null "auto: anthropic over (7d 99% >= 95%); zai ok"))
+    (okc "w08 unknown window length is never aged" "real-30d" (req { anthropic = windowsAt "2020-01-01T00:00:00Z" [ (win "30d" 99) ]; zai = zUnder; }) (zai null "auto: anthropic over (30d 99% >= 90%); zai ok"))
+    (okc "w09 future resets_at wins over stale fetched_at" "real" (req { anthropic = windowsAt "2020-01-01T00:00:00Z" [ (winR "7d" 99 (now + 3600)) ]; zai = zUnder; }) (zai null "auto: anthropic over (7d 99% >= 95%); zai ok"))
 
     # ---- Balance (DeepSeek, D-07) ----
     (okc "b01 usd positive" "real" (dsOnly (balance "12.50" null)) dsOk)

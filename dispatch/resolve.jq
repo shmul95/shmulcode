@@ -61,8 +61,12 @@ def err($c; $msg): { v: 1, ok: false, code: $c, message: $msg };
 # Inputs ride in request.auto = { usage, now, configured } (D-02); chain and
 # thresholds come from table.auto with built-in fallbacks (D-03). No max age
 # (D-08): an old reading is still a valid lower bound until resets_at.
+# Exception (review WR-01): a window with NO usable resets_at would stay over
+# forever, so it counts as 0 once the entry's fetched_at is older than the
+# window's own length (a full window has elapsed since the reading).
 def autoChain: ["anthropic", "zai", "deepseek"];
 def autoThresholds: { "5h": 90, "7d": 95 };
+def windowSecs: { "5h": 18000, "7d": 604800 };
 
 # Finite number or null (D-24).
 def finite: if type == "number" and (isnan | not) and (isinfinite | not) then . else null end;
@@ -77,14 +81,19 @@ def stamp: if type == "number" then finite
 def verdict($e; $th; $at):
   if ($e | type) != "object" then { over: false, why: null }
   elif $e.kind == "windows" then
-    ( (if ($e.windows | type) == "array" then $e.windows else [] end)
+    ($e.fetched_at | stamp) as $f
+    | ( (if ($e.windows | type) == "array" then $e.windows else [] end)
       | map(select(type == "object" and (.name | type) == "string"))
       | map( . as $w
              | ($th[$w.name]? | amount) as $t
              | ($w.pct | pct) as $p
              | select($t != null and $p != null)
              | (($w.resets_at | stamp) as $r
-                | if $r != null and $at != null and $r <= $at then 0 else $p end) as $eff
+                | (if $r != null and $at != null and $r <= $at then 0 else $p end)
+                | if $r == null and $f != null and $at != null
+                     and (windowSecs[$w.name] // null) != null
+                     and ($at - $f) > windowSecs[$w.name]
+                  then 0 else . end) as $eff
              | select($eff >= $t)
              | "\($w.name | oneline) \($eff | floor)% >= \($t | floor)%" )
     ) as $over
