@@ -147,7 +147,7 @@
           jq -e '.model == "mimo-v2.6-pro"' "$s"
 
           # Public values only in the store: the key never appears in any launcher.
-          ! grep -rl 'sk-zzzzzzzz\|rawkey-dddd' ${pkgNamed "zcode"} ${pkgNamed "deepcode"} >/dev/null
+          if grep -rl 'sk-zzzzzzzz\|rawkey-dddd' ${pkgNamed "zcode"} ${pkgNamed "deepcode"} >/dev/null; then echo "negative assertion failed (leak/unexpected match)"; exit 1; fi
 
           # Usage manifest: providers with a usage block and a key path only.
           jq -e '.providers.zai.usage.kind == "glm-quota"
@@ -158,7 +158,7 @@
                  and .providers.zai.authVar == "ANTHROPIC_API_KEY"
                  and ([.providers[].usage | has("label")] | any | not)
                  and (.providers | has("xiaomi") | not)' ${um.manifest}
-          ! grep -q 'sk-zzzzzzzz' ${um.manifest}
+          if grep -q 'sk-zzzzzzzz' ${um.manifest}; then echo "negative assertion failed (leak/unexpected match)"; exit 1; fi
 
           # REG-06 + D-04: second config. One shared key file serves two providers.
           printf 'ANTHROPIC_API_KEY=akey\nDEEPSEEK_API_KEY=dkey\nZAI_API_KEY=zkey\n' > /tmp/shmulcode-check-shared
@@ -176,7 +176,7 @@
           set +e; err="$(${lib.getExe (pkgNamed2 "mimocode")} 2>&1 >/dev/null)"; rc=$?; set -e
           [ "$rc" -eq 78 ] || { echo "expected exit 78, got $rc"; exit 1; }
           grep -q 'NOPE_NOT_SET' <<<"$err"
-          ! grep -q 'sk-leakcanary' <<<"$err"
+          if grep -q 'sk-leakcanary' <<<"$err"; then echo "negative assertion failed (leak/unexpected match)"; exit 1; fi
           # CR-01: a shared file without MIMO_API_KEY never yields another
           # provider's key; the launcher exits 78 before exec.
           printf 'ANTHROPIC_API_KEY=ak-canary\nDEEPSEEK_API_KEY=dk-canary\n' > /tmp/shmulcode-check-leak
@@ -192,7 +192,7 @@
                  and (.providers.zai.models | map(.id) | index("glm-9") != null)
                  and .providers.zai.tiers.opus == "glm-5.1"
                  and (.providers.deepseek.models | map(select(.id == "deepseek-v4-pro")) | .[0].oneM == true)' ${catalogFile}
-          ! grep -q 'shmulcode-check' ${catalogFile}
+          if grep -q 'shmulcode-check' ${catalogFile}; then echo "negative assertion failed (leak/unexpected match)"; exit 1; fi
           touch $out
         '';
 
@@ -277,7 +277,7 @@
           echo '{}' | ${um.statusline}/bin/shmulcode-statusline echo ORIGINAL | sed -n 2p | strip > l3.txt
           test "$(grep -o 'anthropic' l3.txt | wc -l)" -eq 1
           test "$(grep -o 'deepseek' l3.txt | wc -l)" -eq 1
-          ! grep -qw 'CL\|GL\|DS' l3.txt
+          if grep -qw 'CL\|GL\|DS' l3.txt; then echo "negative assertion failed (leak/unexpected match)"; exit 1; fi
           grep -q '33%' l3.txt
 
           # (b) both keys: the new one wins, the legacy one is not rendered
@@ -286,7 +286,7 @@
           echo '{}' | ${um.statusline}/bin/shmulcode-statusline echo ORIGINAL | sed -n 2p | strip > l4.txt
           test "$(grep -o 'anthropic' l4.txt | wc -l)" -eq 1
           grep -q '77%' l4.txt
-          ! grep -q '11%' l4.txt
+          if grep -q '11%' l4.txt; then echo "negative assertion failed (leak/unexpected match)"; exit 1; fi
           unset SHMULCODE_STATUSLINE_NOCACHE
 
           # (c) refresh over a legacy-only entry leaves the id key alone
@@ -340,7 +340,7 @@
           # CR-02: no key ever reaches curl's argv
           if grep -q 'Authorization\|secret\|rawglm' curl.log.argv curl8.log.argv; then echo "CR-02: key on curl argv"; exit 1; fi
           # no key value reaches refresh output or the cache
-          ! grep -q 'secret' r8.out cache8.json
+          if grep -q 'secret' r8.out cache8.json; then echo "negative assertion failed (leak/unexpected match)"; exit 1; fi
           touch $out
         '';
     };
