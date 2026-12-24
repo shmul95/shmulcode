@@ -37,8 +37,17 @@ collect_mutant() {
   attrs+=("$3")
 }
 
+# WR-04: the check attribute follows the host system instead of a hardcoded
+# x86_64-linux (on another system every mutant would "die" of a missing attr).
+sys=$(nix eval --impure --raw --expr builtins.currentSystem)
+
 survivors=()
+inconclusive=()
 phase=collect
+# A mutant counts as killed only when the check's own assertion fired: the
+# build log (-L, full) must carry the check's `FAIL:` marker. Any other build
+# failure (eval error, shellcheck, missing attribute, sandbox) proves nothing
+# about the assertion and makes the mutant INCONCLUSIVE, which fails the run.
 run_mutant() {
   local id=$1 name=$2 attr=$3 file=$4 perl_expr=$5
   if [ "$phase" = collect ]; then collect_mutant "$id" "$name" "$attr"; return 0; fi
@@ -50,36 +59,41 @@ run_mutant() {
     exit 1
   fi
   git add -A >/dev/null 2>&1
-  if nix build "$attr" --no-link >/dev/null 2>&1; then
+  local log="$work/build-$id.log"
+  if nix build -L "$attr" --no-link >"$log" 2>&1; then
     echo "SURVIVED: $id $name"
     survivors+=("$id")
-  else
+  elif grep -q 'FAIL:' "$log"; then
     echo "killed: $id $name"
+  else
+    echo "INCONCLUSIVE: $id $name (build failed without a FAIL: assertion)"
+    tail -n 15 "$log" >&2
+    inconclusive+=("$id")
   fi
 }
 
 mutants() {
-run_mutant m1 "resolver literal" '.#checks.x86_64-linux.resolver-core' tests/resolver-cases.nix 's/needs a value/needs a valu3/'
-run_mutant m2 "auto literal" '.#checks.x86_64-linux.auto-choice' tests/auto-cases.nix 's/\[ "bogus" "anthropic" \]/[ "bogus" "anthropiX" ]/'
-run_mutant m3 "predicate regressed to self-comparison" '.#checks.x86_64-linux.resolver-core' tests/message-contains.nix 's/contains\(\$n\)/contains(.)/'
-run_mutant m5 "subcommand detection disabled" '.#checks.x86_64-linux.resolver-core' dispatch/args.sh 's/\[\[ "\$print" -eq 0 && /[[ 1 -eq 0 && /'
-run_mutant m4 "keyFile not expanded" '.#checks.x86_64-linux.launcher-xdg' lib/mk-launcher.nix 's/resolver\.expandXdgRuntime keyFile/keyFile/'
-run_mutant m6 "MANTLE routing var not unset" '.#checks.x86_64-linux.engines-hygiene' lib/hygiene.nix 's/"CLAUDE_CODE_USE_MANTLE"/"CLAUDE_CODE_USE_MANTLX"/'
-run_mutant m7 "env not rebuilt (bash PWD/SHLVL leak)" '.#checks.x86_64-linux.dispatcher-passthrough' lib/exact-env.nix 's/env -i --/env --/g'
-run_mutant m8 "SHMULCODE_PROVIDER overlay renamed" '.#checks.x86_64-linux.dispatcher-routed' lib/mk-dispatcher.nix 's/SHMULCODE_PROVIDER="\$provider"/SHMULCODE_PROVIDERX="\$provider"/'
+run_mutant m1 "resolver literal" ".#checks.$sys.resolver-core" tests/resolver-cases.nix 's/needs a value/needs a valu3/'
+run_mutant m2 "auto literal" ".#checks.$sys.auto-choice" tests/auto-cases.nix 's/\[ "bogus" "anthropic" \]/[ "bogus" "anthropiX" ]/'
+run_mutant m3 "predicate regressed to self-comparison" ".#checks.$sys.resolver-core" tests/message-contains.nix 's/contains\(\$n\)/contains(.)/'
+run_mutant m5 "subcommand detection disabled" ".#checks.$sys.resolver-core" dispatch/args.sh 's/\[\[ "\$print" -eq 0 && /[[ 1 -eq 0 && /'
+run_mutant m4 "keyFile not expanded" ".#checks.$sys.launcher-xdg" lib/mk-launcher.nix 's/resolver\.expandXdgRuntime keyFile/keyFile/'
+run_mutant m6 "MANTLE routing var not unset" ".#checks.$sys.engines-hygiene" lib/hygiene.nix 's/"CLAUDE_CODE_USE_MANTLE"/"CLAUDE_CODE_USE_MANTLX"/'
+run_mutant m7 "env not rebuilt (bash PWD/SHLVL leak)" ".#checks.$sys.dispatcher-passthrough" lib/exact-env.nix 's/env -i --/env --/g'
+run_mutant m8 "SHMULCODE_PROVIDER overlay renamed" ".#checks.$sys.dispatcher-routed" lib/mk-dispatcher.nix 's/SHMULCODE_PROVIDER="\$provider"/SHMULCODE_PROVIDERX="\$provider"/'
 # m9: the plan's plain-exec mutant (shmulcode_exec -> exec in lib/mk-alias.nix) is an
 # EQUIVALENT mutant: aliases always route through an engine, and the engine's own bash
 # exec renormalises PWD/SHLVL/_ identically for both paths, so no recorded byte can differ.
 # m9 therefore drops the alias argument forwarding, which parity must detect.
-run_mutant m9 "alias drops forwarded args" '.#checks.x86_64-linux.dispatcher-parity' lib/mk-alias.nix 's/--provider \$\{lib\.escapeShellArg provider\} "\$@"/--provider \${lib.escapeShellArg provider}/'
-run_mutant m10 "record umask relaxed" '.#checks.x86_64-linux.session-core' dispatch/session.sh 's/umask 077/umask 022/'
-run_mutant m11 "warn comparison inverted" '.#checks.x86_64-linux.dispatcher-resume' dispatch/session.sh 's/\[\[ "\$2" != "\$3" \]\]/[[ "\$2" == "\$3" ]]/'
-run_mutant m12 "subcommand detected on any positional (CR-01)" '.#checks.x86_64-linux.resolver-core' dispatch/args.sh 's/ && "\$seen_pos" -eq 0 \]\]/ ]]/'
-run_mutant m13 "fail-open drops overlay exports (CR-02)" '.#checks.x86_64-linux.exact-env' lib/exact-env.nix 's/export "\$1"/: "\$1"/'
-run_mutant m14 "SHMULCODE_ENV_FILE routing rule disabled (CR-03)" '.#checks.x86_64-linux.dispatcher-routed' lib/mk-dispatcher.nix 's/if \[ -n "\x27\x27\$\{SHMULCODE_ENV_FILE:-\}" \] && \[ "\$native" != "true" \]; then/if false; then/'
-run_mutant m15 "bundled short flags not expanded (WR-01)" '.#checks.x86_64-linux.session-core' dispatch/session.sh 's/if \[\[ "\$t" == -\[!-\]\* \]\]; then/if false; then/'
-run_mutant m16 "existing record overwritten (WR-02)" '.#checks.x86_64-linux.session-core' dispatch/session.sh 's/ln "\$tmp"/mv -f "\$tmp"/; s/\[\[ ! -e "\$d\/\$id\.json" \]\] \|\| return 0/:/'
-run_mutant m17 "relative XDG_STATE_HOME accepted (WR-03)" '.#checks.x86_64-linux.session-core' dispatch/session.sh 's/\[\[ "\$\{XDG_STATE_HOME:-\}" == \/\* \]\]/[[ -n "\${XDG_STATE_HOME:-}" ]]/'
+run_mutant m9 "alias drops forwarded args" ".#checks.$sys.dispatcher-parity" lib/mk-alias.nix 's/--provider \$\{lib\.escapeShellArg provider\} "\$@"/--provider \${lib.escapeShellArg provider}/'
+run_mutant m10 "record umask relaxed" ".#checks.$sys.session-core" dispatch/session.sh 's/umask 077/umask 022/'
+run_mutant m11 "warn comparison inverted" ".#checks.$sys.dispatcher-resume" dispatch/session.sh 's/\[\[ "\$2" != "\$3" \]\]/[[ "\$2" == "\$3" ]]/'
+run_mutant m12 "subcommand detected on any positional (CR-01)" ".#checks.$sys.resolver-core" dispatch/args.sh 's/ && "\$seen_pos" -eq 0 \]\]/ ]]/'
+run_mutant m13 "fail-open drops overlay exports (CR-02)" ".#checks.$sys.exact-env" lib/exact-env.nix 's/export "\$1"/: "\$1"/'
+run_mutant m14 "SHMULCODE_ENV_FILE routing rule disabled (CR-03)" ".#checks.$sys.dispatcher-routed" lib/mk-dispatcher.nix 's/if \[ -n "\x27\x27\$\{SHMULCODE_ENV_FILE:-\}" \] && \[ "\$native" != "true" \]; then/if false; then/'
+run_mutant m15 "bundled short flags not expanded (WR-01)" ".#checks.$sys.session-core" dispatch/session.sh 's/if \[\[ "\$t" == -\[!-\]\* \]\]; then/if false; then/'
+run_mutant m16 "existing record overwritten (WR-02)" ".#checks.$sys.session-core" dispatch/session.sh 's/ln "\$tmp"/mv -f "\$tmp"/; s/\[\[ ! -e "\$d\/\$id\.json" \]\] \|\| return 0/:/'
+run_mutant m17 "relative XDG_STATE_HOME accepted (WR-03)" ".#checks.$sys.session-core" dispatch/session.sh 's/\[\[ "\$\{XDG_STATE_HOME:-\}" == \/\* \]\]/[[ -n "\${XDG_STATE_HOME:-}" ]]/'
 }
 
 phase=collect
@@ -94,6 +108,10 @@ done
 phase=run
 mutants
 
+if [ "${#inconclusive[@]}" -ne 0 ]; then
+  printf 'mutants inconclusive (no FAIL: marker): %s\n' "${inconclusive[*]}" >&2
+  exit 1
+fi
 if [ "${#survivors[@]}" -ne 0 ]; then
   printf 'mutants survived: %s\n' "${survivors[*]}" >&2
   exit 1
