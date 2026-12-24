@@ -73,6 +73,14 @@ opened. Passing the test is necessary, not sufficient: the launcher still
 validates the env file. Native (anthropic) results never return 78. The message
 names the provider and the remedy only, never a path.
 
+So 78 means exactly "no readable, non-empty credential file", not "the
+credentials are valid". The comment-only template that `shmulcode init <cmd>`
+writes is non-empty, so it counts as present: `resolve` returns ok for it, and
+`--model auto` treats that provider as configured. The launcher is still the
+full validator and exits 78 when required variables are missing. That is why
+the 78 remedy says to fill the file in after `init`, and points at
+`shmulcode doctor <cmd>`, which checks the contents.
+
 ### `--model auto`
 
 `auto` uses the real usage cache and the credential state (same readability

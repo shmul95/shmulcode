@@ -468,7 +468,11 @@ let
           isauto=$(jq -r '.auto' <<<"$rec")
           if [ "$isauto" = "false" ] && [ "$nat" = "false" ] && [ -n "$prov" ]; then
             if ! cred_readable "$prov"; then
-              cli_fail 78 "shmulcode: provider '$prov' has no readable credentials — enable it in Home Manager (programs.shmulcode.providers.$prov) or run 'shmulcode init $(cmd_of "$prov")'"
+              # WR-03: readability only (D-13); the remedy must not imply that
+              # `init` alone (a comment-only template) makes the provider usable.
+              local pcmd
+              pcmd="$(cmd_of "$prov")"
+              cli_fail 78 "shmulcode: provider '$prov' has no readable credentials — create its key/env file (Home Manager programs.shmulcode.providers.$prov, or 'shmulcode init $pcmd' then fill it in); 'shmulcode doctor $pcmd' checks it"
             fi
           fi
 

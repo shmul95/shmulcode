@@ -297,6 +297,9 @@
           one_line "$work/e" || fail "78: exactly one stderr line"
           grep -qF "provider 'deepseek'" "$work/e" || fail "78 must name the provider"
           grep -qF "has no readable credentials" "$work/e" || fail "78 wording"
+          # WR-03: the remedy says init is not enough on its own and points at doctor.
+          grep -qF "'shmulcode init deepcode' then fill it in" "$work/e" || fail "78 remedy: init then fill in: $(cat "$work/e")"
+          grep -qF "'shmulcode doctor deepcode' checks it" "$work/e" || fail "78 remedy: doctor hint: $(cat "$work/e")"
           cat "$work/o" "$work/e" > "$work/both"
           for needle in "$work" "/xdg" "deepcode/env" "CANARY"; do
             if grep -qF -- "$needle" "$work/both"; then fail "78 output leaks '$needle'"; fi
