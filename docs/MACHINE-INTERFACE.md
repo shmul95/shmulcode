@@ -126,6 +126,11 @@ What loom can rely on when it launches or inspects `claude` (the dispatcher; see
 - Exit codes are unchanged: 64/65/66 resolver, 78 engine credentials/config,
   70 internal. `claude --model` without a value exits 64 (an args.sh rule since
   Phase 16; bare claude would exit 1).
+- 64 is also returned, with one stderr line and nothing exec'd, when
+  `SHMULCODE_ENV_FILE` is set on a routed launch whose provider was not named
+  (with `--provider` or an alias), or inside a session of another provider
+  (an inherited `SHMULCODE_PROVIDER` that differs). `--provider anthropic` and
+  passthrough are never refused. See `docs/DISPATCHER.md`.
 - `shmulcode models` and `shmulcode resolve` output and exit codes are
   unchanged by this phase.
 
