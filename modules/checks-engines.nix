@@ -44,8 +44,47 @@
       # Literal list, deliberately NOT derived from lib/hygiene.nix (else a
       # mutation of the fragment would mutate the oracle too).
       useVars = [ "CLAUDE_CODE_USE_BEDROCK" "CLAUDE_CODE_USE_VERTEX" "CLAUDE_CODE_USE_FOUNDRY" "CLAUDE_CODE_USE_GATEWAY" "CLAUDE_CODE_USE_MANTLE" "CLAUDE_CODE_USE_ANTHROPIC_AWS" "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD" ];
+      engineEnv = import ../lib/engine-env.nix { inherit lib; };
+      inst = import ./_instances.nix;
+      reg = import ../lib/providers.nix { inherit lib; };
+      ml = import ../lib/mk-instance-launchers.nix { inherit lib mkLauncher; };
+      stubEnv = pkgs.writeShellApplication {
+        name = "claude";
+        text = ''
+          for v in ANTHROPIC_BASE_URL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_DEFAULT_FABLE_MODEL CLAUDE_CODE_SUBAGENT_MODEL; do
+            echo "$v=''${!v:-}"
+          done
+        '';
+      };
+      engines = ml.mkEngines reg inst pkgs stubEnv;
+      tierCases =
+        let t = engineEnv.tierEnv; in
+        # missing haiku -> sonnet
+        (t { opus = "o"; sonnet = "s"; }).ANTHROPIC_DEFAULT_HAIKU_MODEL == "s"
+        # missing sonnet and haiku -> opus
+        && (t { opus = "o"; }).ANTHROPIC_DEFAULT_SONNET_MODEL == "o"
+        && (t { opus = "o"; }).ANTHROPIC_DEFAULT_HAIKU_MODEL == "o"
+        # FABLE = opus tier; absent without opus
+        && (t { opus = "o"; sonnet = "s"; }).ANTHROPIC_DEFAULT_FABLE_MODEL == "o"
+        && !((t { sonnet = "s"; }) ? ANTHROPIC_DEFAULT_FABLE_MODEL)
+        # subagent: explicit wins, else sonnet
+        && (t { opus = "o"; sonnet = "s"; subagent = "x"; }).CLAUDE_CODE_SUBAGENT_MODEL == "x"
+        && (t { opus = "o"; sonnet = "s"; }).CLAUDE_CODE_SUBAGENT_MODEL == "s"
+        && (t { }) == { };
+      zaiEnv = engineEnv.ofRegistryEntry reg.zai;
+      zaiOvr = engineEnv.ofRegistryEntry (reg // { zai = reg.zai // { models = reg.zai.models // { subagent = "ovr-sub"; }; }; }).zai;
+      realCases =
+        zaiEnv.ANTHROPIC_BASE_URL == "https://open.bigmodel.cn/api/anthropic"
+        && zaiEnv.ANTHROPIC_DEFAULT_OPUS_MODEL == "glm-5.4"
+        && zaiEnv.ANTHROPIC_DEFAULT_SONNET_MODEL == "glm-5.3-flash"
+        && zaiEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL == "glm-4.5-air"
+        && zaiEnv.ANTHROPIC_DEFAULT_FABLE_MODEL == "glm-5.4"
+        && zaiEnv.CLAUDE_CODE_SUBAGENT_MODEL == "glm-5.3-flash"
+        && zaiOvr.CLAUDE_CODE_SUBAGENT_MODEL == "ovr-sub";
       routing = lib.concatMapStringsSep " " (v: "${v}=1") useVars;
     in
+    assert lib.assertMsg tierCases "engine-env tierEnv fallback cases failed";
+    assert lib.assertMsg realCases "engine-env real zai registry cases failed";
     {
       checks.engines-hygiene = pkgs.runCommand "shmulcode-engines-hygiene"
         { nativeBuildInputs = [ pkgs.coreutils pkgs.gnugrep pkgs.bash ]; }
@@ -104,6 +143,44 @@
           done
           if grep -q env_file "$NV"; then fail "native script contains env_file"; fi
           pass "static script checks"
+          touch $out
+        '';
+
+      checks.engines-env = pkgs.runCommand "shmulcode-engines-env"
+        { nativeBuildInputs = [ pkgs.coreutils pkgs.gnugrep ]; }
+        ''
+          set -euo pipefail
+          fail() { echo "FAIL: $*" >&2; exit 1; }
+          pass() { echo "ok - $*"; }
+          home="$TMPDIR/h"; mkdir -p "$home"
+          envf="$TMPDIR/e.env"
+          printf '%s\n' 'export ANTHROPIC_API_KEY=ENGINES-CANARY-0000' > "$envf"; chmod 600 "$envf"
+          envf2="$TMPDIR/e2.env"
+          printf '%s\n' 'export ANTHROPIC_API_KEY=ENGINES-CANARY-0000' 'export ANTHROPIC_BASE_URL=http://file.test' > "$envf2"; chmod 600 "$envf2"
+          run() { # bin envfile
+            env -i HOME="$home" PATH="${pkgs.coreutils}/bin" SHMULCODE_ENV_FILE="$2" "$1"
+          }
+          expect() { # out line
+            grep -qxF -- "$2" "$1" || fail "missing $2 in $1"
+          }
+          run ${engines.zai}/bin/zcode "$envf" > "$TMPDIR/zai.out"
+          for l in 'ANTHROPIC_BASE_URL=https://open.bigmodel.cn/api/anthropic' ANTHROPIC_DEFAULT_OPUS_MODEL=glm-5.4 ANTHROPIC_DEFAULT_SONNET_MODEL=glm-5.3-flash ANTHROPIC_DEFAULT_HAIKU_MODEL=glm-4.5-air ANTHROPIC_DEFAULT_FABLE_MODEL=glm-5.4 CLAUDE_CODE_SUBAGENT_MODEL=glm-5.3-flash; do expect "$TMPDIR/zai.out" "$l"; done
+          pass "zai engine env"
+          run ${engines.deepseek}/bin/deepcode "$envf" > "$TMPDIR/ds.out"
+          for l in 'ANTHROPIC_DEFAULT_OPUS_MODEL=deepseek-v4-pro[1m]' 'ANTHROPIC_DEFAULT_SONNET_MODEL=deepseek-flash[1m]' ANTHROPIC_DEFAULT_HAIKU_MODEL=deepseek-flash 'ANTHROPIC_DEFAULT_FABLE_MODEL=deepseek-v4-pro[1m]' 'CLAUDE_CODE_SUBAGENT_MODEL=deepseek-flash[1m]'; do expect "$TMPDIR/ds.out" "$l"; done
+          pass "deepseek engine env"
+          run ${engines.xiaomi}/bin/mimocode "$envf" > "$TMPDIR/xm.out"
+          for l in ANTHROPIC_DEFAULT_OPUS_MODEL=mimo-v2.6-pro ANTHROPIC_DEFAULT_SONNET_MODEL=mimo-v2.6-pro ANTHROPIC_DEFAULT_FABLE_MODEL=mimo-v2.6-pro CLAUDE_CODE_SUBAGENT_MODEL=mimo-v2.6-pro ANTHROPIC_DEFAULT_HAIKU_MODEL=mimo-v2.6-flash; do expect "$TMPDIR/xm.out" "$l"; done
+          pass "xiaomi engine env"
+          run ${engines.zai}/bin/zcode "$envf2" > "$TMPDIR/win.out"
+          expect "$TMPDIR/win.out" ANTHROPIC_BASE_URL=http://file.test
+          pass "env file wins over engine base URL"
+          if grep -F ENGINES-CANARY "$TMPDIR"/*.out >/dev/null; then fail "canary leaked"; fi
+          pass "canary absent"
+          # grokcode has no provider: no engine env (D-23)
+          g=${(ml.mkInstanceLaunchers inst pkgs stubEnv).grokcode}/bin/grokcode
+          if grep -E "^ *export .?(ANTHROPIC_DEFAULT_|CLAUDE_CODE_SUBAGENT_MODEL)" "$g" >/dev/null; then fail "grokcode carries engine env"; fi
+          pass "grokcode untouched"
           touch $out
         '';
     };

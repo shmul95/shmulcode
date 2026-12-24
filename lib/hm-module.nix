@@ -106,12 +106,12 @@ let
   # Slots that are environment variables (aliases + subagent default). The
   # `default` slot is the settings.json `model` key instead.
   modelEnv = instanceName: i:
-    lib.filterAttrs (_: v: v != null) {
-      ANTHROPIC_DEFAULT_OPUS_MODEL = pick "opus" instanceName i;
-      ANTHROPIC_DEFAULT_SONNET_MODEL = pick "sonnet" instanceName i;
-      ANTHROPIC_DEFAULT_HAIKU_MODEL = pick "haiku" instanceName i;
-      CLAUDE_CODE_SUBAGENT_MODEL = pick "subagent" instanceName i;
-    };
+    (import ./engine-env.nix { inherit lib; }).tierEnv {
+      opus = pick "opus" instanceName i;
+      sonnet = pick "sonnet" instanceName i;
+      haiku = pick "haiku" instanceName i;
+      subagent = pick "subagent" instanceName i;
+    }; # Phase 19 D-22: shared tier fallback + subagent default
 
   # Everything public a provider contributes to the launcher environment.
   providerEnv = instanceName: i:
