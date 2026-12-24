@@ -68,6 +68,29 @@ provider table, then sources the env file, so the env file still wins.
 - The dispatcher never reads a key and does not pre-check credentials. The
   engine's exit 78 is the single source of credential errors.
 
+### `SHMULCODE_ENV_FILE` on routed launches
+
+Every provider engine reads `SHMULCODE_ENV_FILE` before its own env file. The
+dispatcher passes the environment through unchanged, so without a rule one
+override would be sourced by whichever provider the dispatcher chooses. With a
+key-only env file, that sends provider A's key to provider B's gateway. The
+rule is:
+
+- The override is honoured only when you name the provider with `--provider`
+  (directly or through an alias such as `zcode`). `SHMULCODE_ENV_FILE=x zcode`
+  works as before.
+- A routed launch where the dispatcher chose the provider (`--model auto`, or a
+  foreign `--model <id>` without `--provider`) is refused while
+  `SHMULCODE_ENV_FILE` is set. The dispatcher prints one stderr line and exits
+  64; nothing is exec'd.
+- An inherited `SHMULCODE_PROVIDER` that names a different provider (you are
+  inside a session of another provider) is refused the same way. Nested launches
+  on the same provider are allowed.
+- `--provider anthropic` is never refused. The native engine has no env/key
+  stage and does not read the override.
+- Passthrough ignores the override and leaves it in the environment untouched
+  (D-01).
+
 `--provider anthropic` clears `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`
 too: inside a zai session those hold the zai key and must never be sent to
 Anthropic, so the launch uses the subscription only. To use a raw API key
@@ -145,7 +168,8 @@ line.
 ## Exit codes
 
 64, 65 and 66 come from the resolver; 78 is engine credentials/config (single
-source). No new codes are added. 70 is an internal error, not a contract code.
+source). 64 also covers a routed launch refused because of `SHMULCODE_ENV_FILE`
+(see above). No new codes are added. 70 is an internal error, not a contract code.
 73 is admin only. See `docs/EXIT-CODES.md`.
 
 ## XDG fallback

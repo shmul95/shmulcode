@@ -172,6 +172,24 @@ pkgs.writeShellApplication {
     ${engineCases}      *) internal "no engine for provider" ;;
     esac
 
+    # CR-03: every provider engine honours SHMULCODE_ENV_FILE first, so the
+    # override must only reach the provider it was meant for. It is honoured
+    # on a routed launch only when the provider was named with --provider
+    # (directly or through an alias), --model auto was not used, and no
+    # inherited SHMULCODE_PROVIDER (a parent routed session) names a
+    # different provider. Otherwise: one line, exit 64, nothing exec'd.
+    # The native engine has no env/key stage, so it is never refused.
+    if [ -n "''${SHMULCODE_ENV_FILE:-}" ] && [ "$native" != "true" ]; then
+      if [ -z "$want_provider" ] || [ "$is_auto_req" = 1 ]; then
+        printf '%s\n' "shmulcode: SHMULCODE_ENV_FILE is set but the provider was chosen for you ($provider); name it with --provider or unset SHMULCODE_ENV_FILE" >&2
+        exit 64
+      fi
+      if [ -n "''${SHMULCODE_PROVIDER:-}" ] && [ "$SHMULCODE_PROVIDER" != "$provider" ]; then
+        printf '%s\n' "shmulcode: SHMULCODE_ENV_FILE is set inside a ''${SHMULCODE_PROVIDER//[$'\r\n']/ } session; refusing to apply it to $provider (unset SHMULCODE_ENV_FILE)" >&2
+        exit 64
+      fi
+    fi
+
     if [ -n "$warning" ]; then
       printf '%s\n' "''${warning//[$'\r\n']/ }" >&2
     fi

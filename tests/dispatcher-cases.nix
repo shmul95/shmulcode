@@ -153,6 +153,33 @@
         expect = { rc = 64; ran = false; }; }
       { name = "err-model-unknown"; args = [ "--model" "nosuchmodel" ]; stderr_lines = 1;
         expect = { rc = 65; ran = false; }; }
+      # CR-03: SHMULCODE_ENV_FILE is honoured only for a provider named with
+      # --provider and not inside a session of another provider. A nonexistent
+      # override path proves "honoured": the engine exits 78 naming that path.
+      { name = "envfile-auto-refused"; args = [ "--model" "auto" ]; cache = cappedAnthropic;
+        ambient = [ "SHMULCODE_ENV_FILE=/nonexistent/shmulcode-override-env" ];
+        stderr_lines = 1; stderr_has = [ "SHMULCODE_ENV_FILE" "zai" ];
+        expect = { rc = 64; ran = false; }; }
+      { name = "envfile-foreign-model-refused"; args = [ "--model" "glm-5.4" ];
+        ambient = [ "SHMULCODE_ENV_FILE=/nonexistent/shmulcode-override-env" ];
+        stderr_lines = 1; stderr_has = [ "SHMULCODE_ENV_FILE" ];
+        expect = { rc = 64; ran = false; }; }
+      { name = "envfile-explicit-provider-honoured"; args = [ "--provider" "zai" ];
+        ambient = [ "SHMULCODE_ENV_FILE=/nonexistent/shmulcode-override-env" ];
+        stderr_has = [ "/nonexistent/shmulcode-override-env" ];
+        expect = { rc = 78; ran = false; }; }
+      { name = "envfile-inherited-other-session-refused"; args = [ "--provider" "deepseek" ];
+        ambient = [ "SHMULCODE_ENV_FILE=/nonexistent/shmulcode-override-env" "SHMULCODE_PROVIDER=zai" ];
+        stderr_lines = 1; stderr_has = [ "SHMULCODE_ENV_FILE" "zai" "deepseek" ];
+        expect = { rc = 64; ran = false; }; }
+      { name = "envfile-inherited-same-provider-honoured"; args = [ "--provider" "zai" ];
+        ambient = [ "SHMULCODE_ENV_FILE=/nonexistent/shmulcode-override-env" "SHMULCODE_PROVIDER=zai" ];
+        stderr_has = [ "/nonexistent/shmulcode-override-env" ];
+        expect = { rc = 78; ran = false; }; }
+      { name = "envfile-native-never-refused"; args = [ "--provider" "anthropic" ];
+        ambient = [ "SHMULCODE_ENV_FILE=/nonexistent/shmulcode-override-env" "SHMULCODE_PROVIDER=zai" ];
+        stderr_lines = 0;
+        expect = { argv = [ "--session-id" "<SID>" ]; env = { SHMULCODE_PROVIDER = "anthropic"; }; }; }
       # Synthetic registry: zai models.subagent = ovr-sub, haiku/sonnet null (D-08, D-21, D-22).
       { name = "override-subagent-and-fallback"; target = "ovr"; args = [ "--provider" "zai" ];
         expect = {

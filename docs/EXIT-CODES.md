@@ -23,4 +23,7 @@ code outside {0, 64, 65, 66, 78} as shmulcode being broken.
 The dispatcher (`claude`, Phase 19) reuses 64/65/66 (resolver) and 78 (engine,
 single source), adds no codes, and uses 70 only internally (not part of the
 contract). `claude --model` without a value exits 64 (an args.sh rule since
-Phase 16; bare claude would exit 1).
+Phase 16; bare claude would exit 1). A routed launch is also refused with 64
+when `SHMULCODE_ENV_FILE` is set and the provider was not named with
+`--provider`, or an inherited `SHMULCODE_PROVIDER` names another provider
+(see `docs/DISPATCHER.md`).
