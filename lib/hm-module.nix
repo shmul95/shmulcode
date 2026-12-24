@@ -510,7 +510,13 @@ in
       package = lib.mkOption {
         type = lib.types.package;
         readOnly = true;
-        description = "The `claude` dispatcher built from the merged provider table and engines.";
+        description = ''
+          The `claude` dispatcher built from the merged provider table and
+          engines. Reading it validates the provider configuration even when
+          `programs.shmulcode.enable = false`: an invalid provider config
+          (including an `auto.chain` entry that is not enabled) fails
+          evaluation.
+        '';
       };
       engines = lib.mkOption {
         type = lib.types.attrsOf lib.types.package;

@@ -114,7 +114,10 @@ unchanged, with no pack args and no `--settings`: plain `claude`, and
 - `programs.shmulcode.claude.package` is the dispatcher the module built; it is
   read-only in practice. A consumer that must reference it from another module
   (for example a launcher unit that cannot rely on `PATH`) should use that
-  option's absolute store path.
+  option's absolute store path. Reading it validates the provider
+  configuration even when `programs.shmulcode.enable = false`: an invalid
+  provider config (including an `auto.chain` entry that is not enabled on
+  that host) fails evaluation.
 - `programs.shmulcode.claudeCodePackage` selects the real claude-code binary
   (default: the flake pin, never `programs.claude-code.package`).
 - Aliases: each enabled provider gets its command, and `zcode` is equivalent to
