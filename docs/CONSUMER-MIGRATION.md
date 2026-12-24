@@ -96,6 +96,39 @@ mimocode                        # TUI opens; Ctrl-C returns cleanly to the promp
 Expected: the debug line names `/run/agenix/<name>-env` with `(baked path)` — that
 proves the module's build-time path is in effect and XDG is not being used.
 
+## Home Manager now owns `claude`
+
+From Phase 20 the Home Manager module is the single owner of `bin/claude`. With
+the module imported, `programs.shmulcode.claude.enable` (default `true`)
+installs the dispatcher as `claude`; routed launches (`--provider`,
+`--model <id>`, `--model auto`) go to a per-provider engine and everything else
+is passed through to the real binary unchanged.
+
+- `programs.shmulcode.claude.package` is the dispatcher the module built; it is
+  read-only in practice. A consumer that must reference it from another module
+  (for example a launcher unit that cannot rely on `PATH`) should use that
+  option's absolute store path.
+- `programs.shmulcode.claudeCodePackage` selects the real claude-code binary
+  (default: the flake pin, never `programs.claude-code.package`).
+- Aliases: each enabled provider gets its command, and `zcode` is equivalent to
+  `claude --provider zai` (likewise `deepcode`, `mimocode`).
+- Shell completions ship with the admin package (`installAdminCommand`), not
+  with the dispatcher.
+- Two assertions guard the single-owner rule. Each names its fix:
+  - `programs.claude-code` also installs `bin/claude`: set
+    `programs.claude-code.package = null` (keeps its settings/MCP management,
+    no binary) or `programs.shmulcode.claude.enable = false`.
+  - `home.file` targets `.local/bin/claude` (a hand-written shim): remove the
+    shim or set `programs.shmulcode.claude.enable = false`.
+- A provider that is not `enable`d is still routable by `claude --provider <id>`
+  through `${XDG_CONFIG_HOME:-$HOME/.config}/<command>/env`, but `--model auto`
+  skips it.
+- The native (anthropic) engine receives pack args and `--settings`, but not
+  `common.models.default`.
+- A duplicate `--mcp-config` is not de-duplicated: remove any hand-wired
+  `--mcp-config` entry for a server a pack already supplies (the hosts config
+  has one to remove at cutover).
+
 ## Rolling back
 
 ```bash

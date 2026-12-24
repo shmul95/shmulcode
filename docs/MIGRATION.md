@@ -119,3 +119,9 @@ secret (a raw key or `<KEYVAR>=` lines), e.g.
   `deepcode` -> `deepseek`, `mimocode` -> `xiaomi`. Writers migrate entries on
   the next refresh; status-line labels are now provider ids.
 - Exit codes are frozen in [EXIT-CODES.md](EXIT-CODES.md).
+
+## v2.0 Home Manager owns `claude`
+
+The module now installs the `claude` dispatcher itself, with two ownership
+assertions (`programs.claude-code.package = null`, no `.local/bin/claude`
+shim). See "Home Manager now owns `claude`" in `docs/CONSUMER-MIGRATION.md`.

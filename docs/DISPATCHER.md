@@ -211,6 +211,17 @@ When `XDG_RUNTIME_DIR` is unset or empty, launcher key/env paths fall back to
 On every claude pin bump, re-run the global-flag probe table and the binary
 var-name grep for `CLAUDE_CODE_USE_*`.
 
+### After a claude-code pin bump
+
+After any claude-code pin bump (a nixpkgs update that changes `claude-code`),
+re-probe the SC7 global-flags-before-subcommand fixtures (the recorded
+real-binary cases for global flags such as `--model`/`--settings` placed before
+a subcommand; the probe table is in the Phase 19 plan 01 summary and the
+subcommand cases live in `tests/dispatcher-cases.nix`, e.g.
+`subcommand-no-model`), because the dispatcher's subcommand detection depends
+on the CLI's argv grammar. This is a required step of every pin bump, not an
+optional one.
+
 ## What is NOT here
 
-Home Manager installing `claude` and pack args on routed launches are Phase 20.
+Home Manager installing `claude` and pack args on routed launches shipped in Phase 20; see `docs/CONSUMER-MIGRATION.md`.

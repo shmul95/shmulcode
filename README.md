@@ -112,6 +112,14 @@ Diagnostics never print values — only variable *names* and which ones are set.
   `requiredVars`, `package`, `gsdGateExempt` (exports `GSD_API_GATE=off` so the
   host's GSD API token gate does not prompt per subagent).
 - `envFile = null` keeps runtime resolution (`SHMULCODE_ENV_FILE` → XDG/HOME).
+- Enabling the module installs `claude` (the dispatcher) and the provider
+  aliases (`zcode` equals `claude --provider zai`). It asserts that
+  `programs.claude-code.package = null` and that no `.local/bin/claude` shim
+  exists; see `docs/CONSUMER-MIGRATION.md`.
+- Without Home Manager, `nix run github:shmul95/shmulcode#claude -- --provider zai`
+  works too: the env file is `${XDG_CONFIG_HOME:-$HOME/.config}/<command>/env`
+  (for zai, `zcode/env`), or `SHMULCODE_ENV_FILE` together with an explicit
+  `--provider` (without it a routed launch is refused with exit 64).
 
 ## Providers, key files and the model selector
 
