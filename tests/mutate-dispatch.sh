@@ -62,7 +62,7 @@ mutants() {
 run_mutant m1 "resolver literal" '.#checks.x86_64-linux.resolver-core' tests/resolver-cases.nix 's/needs a value/needs a valu3/'
 run_mutant m2 "auto literal" '.#checks.x86_64-linux.auto-choice' tests/auto-cases.nix 's/\[ "bogus" "anthropic" \]/[ "bogus" "anthropiX" ]/'
 run_mutant m3 "predicate regressed to self-comparison" '.#checks.x86_64-linux.resolver-core' tests/message-contains.nix 's/contains\(\$n\)/contains(.)/'
-run_mutant m5 "subcommand detection disabled" '.#checks.x86_64-linux.resolver-core' dispatch/args.sh 's/\[\[ "\$print" -eq 0 \]\]/[[ 1 -eq 0 ]]/'
+run_mutant m5 "subcommand detection disabled" '.#checks.x86_64-linux.resolver-core' dispatch/args.sh 's/\[\[ "\$print" -eq 0 && /[[ 1 -eq 0 && /'
 run_mutant m4 "keyFile not expanded" '.#checks.x86_64-linux.launcher-xdg' lib/mk-launcher.nix 's/resolver\.expandXdgRuntime keyFile/keyFile/'
 run_mutant m6 "MANTLE routing var not unset" '.#checks.x86_64-linux.engines-hygiene' lib/hygiene.nix 's/"CLAUDE_CODE_USE_MANTLE"/"CLAUDE_CODE_USE_MANTLX"/'
 run_mutant m7 "env not rebuilt (bash PWD/SHLVL leak)" '.#checks.x86_64-linux.dispatcher-passthrough' lib/exact-env.nix 's/env -i --/env --/g'
@@ -74,6 +74,7 @@ run_mutant m8 "SHMULCODE_PROVIDER overlay renamed" '.#checks.x86_64-linux.dispat
 run_mutant m9 "alias drops forwarded args" '.#checks.x86_64-linux.dispatcher-parity' lib/mk-alias.nix 's/--provider \$\{lib\.escapeShellArg provider\} "\$@"/--provider \${lib.escapeShellArg provider}/'
 run_mutant m10 "record umask relaxed" '.#checks.x86_64-linux.session-core' dispatch/session.sh 's/umask 077/umask 022/'
 run_mutant m11 "warn comparison inverted" '.#checks.x86_64-linux.dispatcher-resume' dispatch/session.sh 's/\[\[ "\$2" != "\$3" \]\]/[[ "\$2" == "\$3" ]]/'
+run_mutant m12 "subcommand detected on any positional (CR-01)" '.#checks.x86_64-linux.resolver-core' dispatch/args.sh 's/ && "\$seen_pos" -eq 0 \]\]/ ]]/'
 }
 
 phase=collect

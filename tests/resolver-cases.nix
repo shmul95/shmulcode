@@ -98,6 +98,12 @@
     { name = "argv-72 --model= form before subcommand"; argv = [ "--model=glm-5.4" "--verbose" "mcp" "list" ]; expect = { model = "glm-5.4"; provider = null; passthrough = [ "--verbose" "mcp" "list" ]; subcommand = "mcp"; }; }
     { name = "argv-73 --effort value then subcommand"; argv = [ "--effort" "high" "mcp" "--model" "y" ]; expect = { model = null; provider = null; passthrough = [ "--effort" "high" "mcp" "--model" "y" ]; subcommand = "mcp"; }; }
     { name = "argv-74 --permission-mode value then --model"; argv = [ "--permission-mode" "plan" "--model" "glm-5.4" ]; expect = { model = "glm-5.4"; provider = null; passthrough = [ "--permission-mode" "plan" ]; subcommand = ""; }; }
+    # argv-75..78 (CR-01): only the FIRST positional can be a subcommand; a
+    # subcommand word after a prompt word is prompt text and --model still routes.
+    { name = "argv-75 prompt then subcommand word still routes"; argv = [ "hello" "mcp" "--model" "x" ]; expect = { model = "x"; provider = null; passthrough = [ "hello" "mcp" ]; subcommand = ""; }; }
+    { name = "argv-76 prompt words with install then --model"; argv = [ "fix" "the" "install" "script" "--model" "glm" ]; expect = { model = "glm"; provider = null; passthrough = [ "fix" "the" "install" "script" ]; subcommand = ""; }; }
+    { name = "argv-77 --model then prompt with update word"; argv = [ "--model" "glm" "explain" "update" "please" ]; expect = { model = "glm"; provider = null; passthrough = [ "explain" "update" "please" ]; subcommand = ""; }; }
+    { name = "argv-78 swallowed value is not the first positional"; argv = [ "--effort" "high" "mcp" "list" ]; expect = { model = null; provider = null; passthrough = [ "--effort" "high" "mcp" "list" ]; subcommand = "mcp"; }; }
     { name = "argv-52 subcommand ultrareview never scanned"; argv = [ "ultrareview" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "ultrareview" "--model" "glm-5.4" ]; }; }
   ];
 

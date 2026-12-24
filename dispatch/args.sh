@@ -97,7 +97,7 @@ shmulcode_args_scan() {
 	SHMULCODE_ARGS_PASSTHROUGH=()
 
 	local token next
-	local print=0
+	local print=0 seen_pos=0
 	while [[ $# -gt 0 ]]; do
 		token="$1"
 		case "$token" in
@@ -162,11 +162,15 @@ shmulcode_args_scan() {
 			fi
 			;;
 		*)
-			if [[ "$print" -eq 0 ]] && shmulcode_args_in "$token" "${shmulcode_args_subcommands[@]}"; then
+			# Only the FIRST positional can be a subcommand (CR-01): once a
+			# prompt word was seen, later words such as `install` or `mcp`
+			# are prompt text and scanning continues normally.
+			if [[ "$print" -eq 0 && "$seen_pos" -eq 0 ]] && shmulcode_args_in "$token" "${shmulcode_args_subcommands[@]}"; then
 				SHMULCODE_ARGS_SUBCOMMAND="$token"
 				SHMULCODE_ARGS_PASSTHROUGH+=("$@")
 				return 0
 			fi
+			seen_pos=1
 			SHMULCODE_ARGS_PASSTHROUGH+=("$token")
 			shift
 			;;
