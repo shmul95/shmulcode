@@ -323,6 +323,148 @@
           pass "machine-interface: 66 on synthetic table, no baked credential material"
 
           echo "ok - machine-interface: models, fixtures, parity, errors"
+
+          # ---- 9. auto (IFACE-03, D-14, D-15, D-30) ----
+          cmd_of_provider() { # provider id -> launcher command (key file dir)
+            case "$1" in
+              zai) echo zcode ;;
+              deepseek) echo deepcode ;;
+              xiaomi) echo mimocode ;;
+              *) fail "unknown provider id in fixture creds: $1" ;;
+            esac
+          }
+          naut=$(jq '.auto | length' "$MI")
+          i=0
+          while [ "$i" -lt "$naut" ]; do
+            c=$(jq -c ".auto[$i]" "$MI")
+            name=$(jq -r '.name' <<<"$c")
+            ARGV=()
+            while IFS= read -r -d "" el; do ARGV+=("$el"); done < <(jq -j '.argv[] | . + "\u0000"' <<<"$c")
+            uncred zcode deepcode mimocode
+            for p in $(jq -r '.creds[]' <<<"$c"); do cred "$(cmd_of_provider "$p")"; done
+            rm -f "$work/cache.json"
+            if [ "$(jq -r '.cache == null' <<<"$c")" = false ]; then
+              now=$(date -u +%FT%TZ)
+              jq -c '.cache' <<<"$c" | sed "s/@NOW@/$now/g" > "$work/cache.json"
+            fi
+            run resolve --json "''${ARGV[@]}"
+            if [ "$(jq -r '.expect.code // 0' <<<"$c")" != 0 ]; then
+              [ "$rc" -eq "$(jq -r '.expect.code' <<<"$c")" ] || fail "auto $name: exit $rc"
+              one_line "$work/e" || fail "auto $name: stderr must be exactly one line"
+            else
+              [ "$rc" -eq 0 ] || fail "auto $name: must exit 0, never 78/66 (got $rc)"
+              want=$(jq -c '.expect' <<<"$c")
+              jq -e --argjson e "$want" '
+                .ok == true and .auto == true and .provider == $e.provider and .native == $e.native
+                and (.reason | startswith("auto: ")) and (.reason | startswith($e.reason_starts_with))
+                and (if $e.reason != null then .reason == $e.reason else true end)
+                and (if $e.model_null == true then .model == null else true end)
+                and (if $e.warning == true then .warning != null else true end)
+              ' "$work/o" >/dev/null || fail "auto $name: $(cat "$work/o")"
+              for s in $(jq -r '.expect.reason_contains | keys[]' <<<"$c"); do
+                needle=$(jq -r ".expect.reason_contains[$s]" <<<"$c")
+                jq -e --arg n "$needle" '.reason | contains($n)' "$work/o" >/dev/null \
+                  || fail "auto $name: reason lacks '$needle': $(cat "$work/o")"
+              done
+            fi
+            i=$((i + 1))
+          done
+          # Non-auto records carry auto=false, reason=null.
+          cred zcode
+          run resolve --model glm-5.4 --json
+          jq -e '.auto == false and .reason == null' "$work/o" >/dev/null || fail "non-auto record: $(cat "$work/o")"
+          uncred zcode
+          # Fail-open through the real binary: torn / empty / non-object / unwritable cache.
+          cred zcode deepcode
+          printf '{"zai":' > "$work/cache.json"
+          run resolve --model auto --json
+          [ "$rc" -eq 0 ] && jq -e '.ok == true and .auto == true' "$work/o" >/dev/null || fail "torn cache: rc=$rc $(cat "$work/o")"
+          : > "$work/cache.json"
+          run resolve --model auto --json
+          [ "$rc" -eq 0 ] && jq -e '.ok == true and .auto == true' "$work/o" >/dev/null || fail "empty cache: rc=$rc $(cat "$work/o")"
+          printf '[1,2]' > "$work/cache.json"
+          run resolve --model auto --json
+          [ "$rc" -eq 0 ] && jq -e '.ok == true and .auto == true' "$work/o" >/dev/null || fail "array cache: rc=$rc $(cat "$work/o")"
+          printf '"x"' > "$work/cache.json"
+          run resolve --model auto --json
+          [ "$rc" -eq 0 ] && jq -e '.ok == true and .auto == true' "$work/o" >/dev/null || fail "string cache: rc=$rc $(cat "$work/o")"
+          rm -f "$work/cache.json"
+          XENV=(SHMULCODE_USAGE_CACHE=/nonexistent-dir/nope/cache.json)
+          run resolve --model auto --json
+          XENV=()
+          [ "$rc" -eq 0 ] && jq -e '.ok == true and .auto == true' "$work/o" >/dev/null || fail "unreachable cache dir: rc=$rc $(cat "$work/o")"
+          uncred zcode deepcode
+          pass "machine-interface: auto"
+
+          # ---- 10. leak sweep (D-01, D-21, D-29) ----
+          nleak=$(jq '.leakArgv | length' "$MI")
+          nruns=0
+          for mode in present absent; do
+            uncred zcode deepcode mimocode
+            [ "$mode" = absent ] || cred zcode deepcode
+            variants=("plain" "SHMULCODE_DEBUG=1" "SHELLOPTS=xtrace" "SHELLOPTS=xtrace:verbose")
+            for v in "''${variants[@]}"; do
+              XENV=()
+              [ "$v" = plain ] || XENV=("$v")
+              i=0
+              while [ "$i" -lt "$nleak" ]; do
+                ARGV=()
+                while IFS= read -r -d "" el; do ARGV+=("$el"); done < <(jq -j ".leakArgv[$i][] | . + \"\\u0000\"" "$MI")
+                run "''${ARGV[@]}"
+                cat "$work/o" "$work/e" > "$work/leak.out"
+                for needle in "$LEAKVAL" "$work/xdg" "CANARY_VALUE" "keyFile" "agenix" "/run/agenix"; do
+                  if grep -qF -- "$needle" "$work/leak.out"; then
+                    fail "leak: '$needle' in output of [''${ARGV[*]}] (variant $v, creds $mode)"
+                  fi
+                done
+                # A traced `verbose` run echoes the script source, whose
+                # generated lines hold the path TEMPLATE; only the expanded
+                # path (above) is a leak. The template needles apply elsewhere.
+                if [ "$v" != "SHELLOPTS=xtrace:verbose" ]; then
+                  for needle in "/zcode/env" "/deepcode/env"; do
+                    if grep -qF -- "$needle" "$work/leak.out"; then
+                      fail "leak: '$needle' in output of [''${ARGV[*]}] (variant $v, creds $mode)"
+                    fi
+                  done
+                fi
+                # One stderr line is asserted for plain error runs only (D-29).
+                if [ "$v" = plain ] && [ "$rc" -ne 0 ]; then
+                  one_line "$work/e" || fail "plain error run [''${ARGV[*]}]: stderr must be exactly one line"
+                fi
+                nruns=$((nruns + 1))
+                i=$((i + 1))
+              done
+            done
+          done
+          XENV=()
+          uncred zcode deepcode mimocode
+          # The baked public data (table + listing) carries no credential material.
+          S_SCRIPT=$(readlink -f "$S")
+          baked=$(grep -oE '/nix/store/[a-z0-9]+-shmulcode-(provider-table|models)\.json' "$S_SCRIPT" | sort -u)
+          [ "$(wc -l <<<"$baked")" -eq 2 ] || fail "expected the table and listing store paths in the admin script"
+          for f in $baked; do
+            if grep -qE 'keyVar|authVar|API_KEY|keyFile|agenix|sops|/run/' "$f"; then
+              fail "baked public data carries credential material: $f"
+            fi
+          done
+          pass "machine-interface: leak sweep ($nruns runs)"
+
+          # ---- 11. never exec (D-01) ----
+          marker_found() { local f; for f in "$work"/EXEC-*; do [ -e "$f" ] && { echo "$f"; return 0; }; done; return 1; }
+          if found=$(marker_found); then fail "a stub provider or claude was executed: $found"; fi
+          # Control: the stub really leaves a marker when run (so the check above can fail).
+          "$STUB/claude"
+          marker_found >/dev/null || fail "never-exec control: stub marker mechanism is broken"
+          rm -f "$work"/EXEC-*
+          body=$(sed -n '/^cmd_resolve()/,/^}/p' "$S_SCRIPT" | grep -v '^[[:space:]]*#')
+          [ "$(wc -l <<<"$body")" -gt 20 ] || fail "could not extract cmd_resolve body"
+          if grep -qE '(^|[^A-Za-z_])exec[[:space:]]' <<<"$body"; then fail "cmd_resolve must not exec"; fi
+          if grep -qE '(^|[^A-Za-z_./-])(claude|zcode|deepcode|mimocode|grokcode)([^A-Za-z_-]|$)' <<<"$body"; then
+            fail "cmd_resolve must not name a launcher or claude"
+          fi
+          pass "machine-interface: auto, leak, never-exec"
+
+          echo "ok - machine-interface: $NFIX fixtures, parity mutants killed, leak and never-exec clean"
           touch "$out"
         '';
     };
