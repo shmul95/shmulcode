@@ -216,9 +216,11 @@ var-name grep for `CLAUDE_CODE_USE_*`.
 After any claude-code pin bump (a nixpkgs update that changes `claude-code`),
 re-probe the SC7 global-flags-before-subcommand fixtures (the recorded
 real-binary cases for global flags such as `--model`/`--settings` placed before
-a subcommand; the probe table is in the Phase 19 plan 01 summary and the
-subcommand cases live in `tests/dispatcher-cases.nix`, e.g.
-`subcommand-no-model`), because the dispatcher's subcommand detection depends
+a subcommand; the fixtures are `argv-58`..`argv-74` in `tests/resolver-cases.nix`, run by
+`checks.resolver-core`, plus the dispatcher subcommand cases in
+`tests/dispatcher-cases.nix`; re-run the probe against the new binary with
+`--help` and argument-parse errors only, then update the option inventory in
+`dispatch/args.sh` and the fixtures), because the dispatcher's subcommand detection depends
 on the CLI's argv grammar. This is a required step of every pin bump, not an
 optional one.
 
