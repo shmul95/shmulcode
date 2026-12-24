@@ -404,6 +404,7 @@ let
             cfgdir="$HOME/.config"
           fi
           cred_pairs=()
+          : "$cfgdir" # unused when every credential path is baked
         ${credPairLines}
           local req a rec
           req=$(jq -nc --arg m "$SHMULCODE_ARGS_MODEL" --arg p "$SHMULCODE_ARGS_PROVIDER" \
