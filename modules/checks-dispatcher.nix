@@ -262,6 +262,32 @@
           [ "$(envval "$work/conflict-check.rec" SHMULCODE_PROVIDER)" = deepseek ] \
             || fail "conflicting --provider: last must win"
 
+          # Routed new sessions: exactly one injected --session-id <uuid> in BOTH
+          # the alias run and the dispatcher run; after normalise_sid they agree.
+          sid_parity() { # <alias> <provider> <name> -- argv...
+            local alias=$1 provider=$2 name=$3 l n v
+            shift 4
+            AMB=(); STDIN="$work/stdin.in"
+            run_t "$ALIASDIR/$alias" "sa-$name" -- "$@"
+            run_t "$DISP" "sd-$name" -- --provider "$provider" "$@"
+            for l in "sa-$name" "sd-$name"; do
+              n=$(tr '\0' '\n' < "$work/$l.rec/argv" | grep -cx -- '--session-id' || true)
+              [ "$n" = 1 ] || fail "$l: $n --session-id tokens, want 1"
+              v=$(tr '\0' '\n' < "$work/$l.rec/argv" | grep -x -A1 -- '--session-id' | tail -n1)
+              [[ "$v" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] \
+                || fail "$l: --session-id value is not a uuid"
+            done
+            same_runs "sa-$name" "sd-$name" > "$work/diff.log" || { cat "$work/diff.log"; fail "sid parity: $name"; }
+            # Non-vacuity: the two raw argv files differ (two random uuids), so
+            # normalise_sid is what makes the parity hold.
+            if cmp -s "$work/sa-$name.rec/argv" "$work/sd-$name.rec/argv"; then
+              fail "sid parity $name: raw argv equal, the normaliser would be vacuous"
+            fi
+            echo "ok - parity (session id): $name"
+          }
+          sid_parity zcode zai sid-bare --
+          sid_parity zcode zai sid-print -- -p hi
+
           # Non-vacuity: zcode vs claude --provider deepseek must be DETECTED.
           run_t "$ALIASDIR/zcode" neg-a -- hello
           run_t "$DISP" neg-b -- --provider deepseek hello

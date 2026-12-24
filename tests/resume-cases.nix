@@ -4,6 +4,13 @@ rec {
   u1 = "11111111-1111-4111-8111-111111111111";
   u2 = "22222222-2222-4222-8222-222222222222";
 
+  # Ids used by the process check (dispatcher-resume).
+  uDs = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  uZai = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  uX = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  uA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  uB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
   # shmulcode_session_analyze: argv -> "mode|target|explicit|fork|noinject".
   analyze = [
     { argv = [ ]; want = "new|||0|0"; }

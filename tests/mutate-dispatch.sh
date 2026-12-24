@@ -73,6 +73,7 @@ run_mutant m8 "SHMULCODE_PROVIDER overlay renamed" '.#checks.x86_64-linux.dispat
 # m9 therefore drops the alias argument forwarding, which parity must detect.
 run_mutant m9 "alias drops forwarded args" '.#checks.x86_64-linux.dispatcher-parity' lib/mk-alias.nix 's/--provider \$\{lib\.escapeShellArg provider\} "\$@"/--provider \${lib.escapeShellArg provider}/'
 run_mutant m10 "record umask relaxed" '.#checks.x86_64-linux.session-core' dispatch/session.sh 's/umask 077/umask 022/'
+run_mutant m11 "warn comparison inverted" '.#checks.x86_64-linux.dispatcher-resume' dispatch/session.sh 's/\[\[ "\$2" != "\$3" \]\]/[[ "\$2" == "\$3" ]]/'
 }
 
 phase=collect
