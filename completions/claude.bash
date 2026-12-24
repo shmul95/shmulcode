@@ -6,17 +6,20 @@
 # Every position that is not a --model/--provider value is delegated to a
 # previously registered `claude` completion, else to default completion.
 
-_shmulcode_prev_fn=""
+_shmulcode_prev_fn="${_shmulcode_prev_fn:-}"
 if _shmulcode_spec="$(complete -p claude 2>/dev/null)"; then
   case "$_shmulcode_spec" in
     *" -F "*)
-      _shmulcode_prev_fn="${_shmulcode_spec#* -F }"
-      _shmulcode_prev_fn="${_shmulcode_prev_fn%% *}"
+      _shmulcode_cap="${_shmulcode_spec#* -F }"
+      _shmulcode_cap="${_shmulcode_cap%% *}"
+      # Re-sourcing sees our own registration: keep the earlier capture.
+      if [[ "$_shmulcode_cap" != _shmulcode_claude_complete ]]; then
+        _shmulcode_prev_fn="$_shmulcode_cap"
+      fi
       ;;
   esac
 fi
-[[ "$_shmulcode_prev_fn" == _shmulcode_claude_complete ]] && _shmulcode_prev_fn=""
-unset _shmulcode_spec
+unset _shmulcode_spec _shmulcode_cap
 
 _shmulcode_providers=(@PROVIDERS@)
 # shmulcode-subcommands: @SUBCOMMANDS@
