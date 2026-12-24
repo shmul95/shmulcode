@@ -305,15 +305,12 @@ let
       squash = s: let s' = builtins.replaceStrings [ "//" ] [ "/" ] s; in if s' == s then s else squash s';
       dropDot = s: if lib.hasPrefix "./" s then dropDot (lib.removePrefix "./" s) else s;
     in lib.removeSuffix "/" (dropDot (squash t));
-  # A context-free source is a local path: readable at eval time, no IFD.
-  inspectable = src: src != null && !(builtins.hasContext (toString src));
+  # The module never reads a file at evaluation time (SEC-01), so a source's
+  # contents are not inspected: a `recursive = true` link onto `.local/bin` is
+  # a directory that can carry `claude` and is rejected as such.
   homeFileClaimsClaude = e:
     let t = normTarget e.target;
-    in e.enable && (t == ".local/bin/claude"
-      || (t == ".local/bin" && (
-        if inspectable e.source
-        then builtins.readFileType e.source == "directory" && builtins.pathExists "${toString e.source}/claude"
-        else e.recursive)));
+    in e.enable && (t == ".local/bin/claude" || (t == ".local/bin" && e.recursive));
 
   # ---- input validation (WR-02) ----
   # Every gate below guards a value that reaches the dispatcher, an engine or
@@ -789,10 +786,9 @@ in
       {
         # WR-03: match the NORMALISED target (HM only strips "$HOME/", so
         # "./.local/bin/claude" and ".local//bin/claude" reach us verbatim),
-        # and a whole `.local/bin` directory link that can carry `claude`:
-        # `recursive = true`, or a directory source we can inspect at eval
-        # time without IFD (a context-free path). A derivation-built,
-        # non-recursive `.local/bin` source and shims in other sessionPath
+        # and a `recursive = true` `.local/bin` link, which can carry `claude`.
+        # A non-recursive `.local/bin` directory source (its contents would have
+        # to be read at evaluation time) and shims in other sessionPath
         # directories are NOT decidable here (docs/CONSUMER-MIGRATION.md).
         assertion = !(cfg.claude.enable && builtins.any homeFileClaimsClaude (builtins.attrValues config.home.file));
         message = "programs.shmulcode: home.file installs .local/bin/claude (a hand-written claude shim, or a .local/bin directory link that can carry one: ${lib.concatStringsSep ", " (map (e: e.target) (builtins.filter homeFileClaimsClaude (builtins.attrValues config.home.file)))}); remove it, link the other files individually, or set programs.shmulcode.claude.enable = false";

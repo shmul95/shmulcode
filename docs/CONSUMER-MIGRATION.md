@@ -128,13 +128,13 @@ unchanged, with no pack args and no `--settings`: plain `claude`, and
   - `home.file` targets `.local/bin/claude` (a hand-written shim): remove the
     shim or set `programs.shmulcode.claude.enable = false`. The target is
     normalised first (`./.local/bin/claude` and `.local//bin/claude` match).
-    A whole-directory `.local/bin` entry also fails when it can carry
-    `claude`: `recursive = true` with a derivation source (its contents
-    cannot be read at evaluation time without import-from-derivation), or a
-    local-path source directory that contains a `claude` file.
+    A `recursive = true` entry targeting `.local/bin` also fails, whatever
+    its contents: it can carry `claude`, and the module never reads a source
+    at evaluation time. Link the other files individually instead.
 - What the assertions cannot see (check these by hand):
-  - a non-recursive `home.file.".local/bin"` whose `source` is a derivation
-    (a directory symlink; its contents are not readable at evaluation time);
+  - a non-recursive `home.file.".local/bin"` with a directory `source` (a
+    symlink of the whole directory; telling a directory from a file would
+    mean reading the source at evaluation time);
   - a `claude` shim in any other `home.sessionPath` directory (for example
     `~/bin/claude`) or written outside Home Manager;
   - a `home.packages` entry that ships `bin/claude` (for example

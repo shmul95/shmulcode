@@ -288,14 +288,16 @@
       }];
       # "./" prefix: HM's file-type only strips "$HOME/", so it reaches the assertion verbatim.
       hmShimDotTarget = hmShimWith { text = "x"; target = "./.local/bin/claude"; };
-      # recursive .local/bin from a derivation: contents undecidable without IFD -> rejected.
-      hmShimRecursiveDrv = hmShimWith {
+      # recursive .local/bin: a directory link that can carry `claude`; the module
+      # never reads the source at eval time (SEC-01), so it is rejected outright.
+      hmRecursiveBin = target: hmShimWith {
         source = pkgs.runCommand "fake-local-bin" { } "mkdir -p $out; touch $out/claude";
-        target = ".local/bin";
+        inherit target;
         recursive = true;
       };
-      # positive twin: recursive .local/bin from a local path (inspectable, no `claude` inside).
-      hmShimRecursiveNoClaude = hmShimWith { source = ../dispatch; target = ".local/bin"; recursive = true; };
+      hmShimRecursiveDrv = hmRecursiveBin ".local/bin";
+      # positive twin: the same recursive link onto a directory that is not .local/bin.
+      hmShimRecursiveElsewhere = hmRecursiveBin ".local/share/tools";
 
       # WR-02: claude.package is defined outside `mkIf cfg.enable` (D-23), so a
       # host with the master switch off can still read it (hosts' Vigil units).
@@ -373,7 +375,7 @@
         ];
         homeFileDotTargetShimFails = !(hmTry hmShimDotTarget.activationPackage.drvPath);
         homeFileRecursiveBinFails = !(hmTry hmShimRecursiveDrv.activationPackage.drvPath);
-        homeFileRecursiveNoClaudeOk = hmTry hmShimRecursiveNoClaude.activationPackage.drvPath;
+        homeFileRecursiveElsewhereOk = hmTry hmShimRecursiveElsewhere.activationPackage.drvPath;
         # WR-02: master switch off; reading claude.package still validates.
         masterOffInvalidPackageFails = !(hmTry hmMasterOffBad.config.programs.shmulcode.claude.package.drvPath);
         masterOffInvalidEnginesFail = !(hmTry hmMasterOffBad.config.programs.shmulcode.claude.engines.zai.drvPath);
@@ -983,7 +985,7 @@
               && r.masterOffInvalidPackageFails && r.masterOffInvalidEnginesFail
               && r.masterOffValidPackageOk && r.masterOffActivates
               && r.homeFileDotTargetShimFails && r.homeFileRecursiveBinFails
-              && r.homeFileRecursiveNoClaudeOk;
+              && r.homeFileRecursiveElsewhereOk;
           in
           if ok
           then pkgs.writeText "hm-module-results" (builtins.toJSON r)
