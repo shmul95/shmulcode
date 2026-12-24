@@ -8,14 +8,21 @@ parameterized wrapper; adding a provider is a data entry, not a copy-paste.
 
 ```
 nix run github:shmul95/shmulcode#mimocode -- --version
+nix run github:shmul95/shmulcode#claude -- --provider zai
 ```
+
+`claude` is a dispatcher: with no shmulcode flag it is the real Claude Code
+untouched; `--provider` / `--model` route to a provider and guard resumes across
+providers. See [docs/DISPATCHER.md](docs/DISPATCHER.md). The root
+`nix run github:shmul95/shmulcode` (no attribute) is unchanged.
 
 ## What you get
 
 | Output | Purpose |
 |--------|---------|
-| `packages.<name>` / `apps.<name>` | one launcher per provider (`mimocode`, `deepcode`, `grokcode`) |
-| `packages.default` | `symlinkJoin` of the three launchers **plus** the `shmulcode` admin command — no bare `claude` |
+| `packages.claude` / `apps.claude` | the dispatcher: passthrough by default, `--provider`/`--model` route ([docs/DISPATCHER.md](docs/DISPATCHER.md)) |
+| `packages.<name>` / `apps.<name>` | `zcode`, `deepcode`, `mimocode` (aliases for `claude --provider ...`) and the standalone `grokcode` |
+| `packages.default` | `symlinkJoin` of `claude`, the aliases, `grokcode` **plus** the `shmulcode` admin command; never `claude-code` itself |
 | `homeManagerModules.default` | `programs.shmulcode.*` options (also alias'd as `homeModules.default`) |
 
 The `claude` binary is supplied by the flake (from its pinned nixpkgs), never
@@ -37,7 +44,7 @@ Install everything at once:
 
 ```bash
 nix profile install github:shmul95/shmulcode
-# → mimocode, deepcode, grokcode, shmulcode on PATH
+# → claude, zcode, deepcode, mimocode, grokcode, shmulcode on PATH
 ```
 
 ## Env file format

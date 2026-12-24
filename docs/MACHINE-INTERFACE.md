@@ -103,6 +103,32 @@ unset, `resolve` falls back to `/run/user/<uid>`. Other parameter-expansion
 forms, such as `${NAME:-default}`, are not expanded. Keep baked paths to plain
 references.
 
+## Dispatcher env and argv contract (Phase 19)
+
+What loom can rely on when it launches or inspects `claude` (the dispatcher; see
+`docs/DISPATCHER.md`):
+
+- `SHMULCODE_PROVIDER` and `SHMULCODE_MODEL` are exported only on routed
+  launches. The provider is the provider id. The model is the tier's raw id when
+  the record has a tier (for example `opus` becomes `glm-5.4`), else the
+  record's model, else `default` for native with no model. Passthrough leaves
+  both exactly as inherited, so a nested passthrough inside a routed session
+  still sees the parent's values.
+- On routed new sessions and routed forks the dispatcher injects
+  `--session-id <uuid>` into the argv of the real binary. This is visible in
+  argv and process listings. A caller-supplied `--session-id` is recorded, not
+  duplicated. Passthrough never injects anything.
+- `dispatch/args.sh` gains one additive output, `SHMULCODE_ARGS_SUBCOMMAND`
+  (the leading subcommand, empty for none). Existing outputs are unchanged.
+- Session records live in
+  `${XDG_STATE_HOME:-$HOME/.local/state}/shmulcode/sessions/<uuid>.json`
+  (`{v,provider,model,started}`, file mode 600, directory mode 700).
+- Exit codes are unchanged: 64/65/66 resolver, 78 engine credentials/config,
+  70 internal. `claude --model` without a value exits 64 (an args.sh rule since
+  Phase 16; bare claude would exit 1).
+- `shmulcode models` and `shmulcode resolve` output and exit codes are
+  unchanged by this phase.
+
 ## Completions (bash and zsh)
 
 What is completed, for `claude`:

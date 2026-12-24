@@ -19,3 +19,8 @@ frozen; do not renumber.
 Exit 70 (EX_SOFTWARE) is an internal shmulcode error (for example an unreadable
 baked table). It is not a contract code and never means 78; consumers treat any
 code outside {0, 64, 65, 66, 78} as shmulcode being broken.
+
+The dispatcher (`claude`, Phase 19) reuses 64/65/66 (resolver) and 78 (engine,
+single source), adds no codes, and uses 70 only internally (not part of the
+contract). `claude --model` without a value exits 64 (an args.sh rule since
+Phase 16; bare claude would exit 1).
