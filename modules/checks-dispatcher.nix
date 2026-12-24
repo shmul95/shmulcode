@@ -127,6 +127,13 @@
               if [ "$have_argv" = 1 ]; then
                 local got=()
                 mapfile -d "" -t got < "$r/argv" || true
+                local sidprev=""
+                for i in "''${!got[@]}"; do
+                  if [ "$sidprev" = "--session-id" ]; then
+                    [[ "''${got[i]}" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || fail "$case_name: --session-id is not a uuid"
+                    sidprev=""; got[i]="<SID>"
+                  else sidprev=''${got[i]}; fi
+                done
                 [ "''${#got[@]}" -eq "''${#want_argv[@]}" ] \
                   || fail "$case_name: argv length ''${#got[@]}, want ''${#want_argv[@]}"
                 local i

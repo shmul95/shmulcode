@@ -68,6 +68,8 @@ pkgs.writeShellApplication {
     ${cp.buildCredPairsFn}
     # shellcheck source=/dev/null
     . ${../dispatch/args.sh}
+    # shellcheck source=/dev/null
+    . ${../dispatch/session.sh}
 
     if ! shmulcode_args_scan ''${__orig_argv[@]+"''${__orig_argv[@]}"}; then
       printf '%s\n' "$SHMULCODE_ARGS_ERROR" >&2
@@ -76,9 +78,34 @@ pkgs.writeShellApplication {
     want_model="$SHMULCODE_ARGS_MODEL"
     want_provider="$SHMULCODE_ARGS_PROVIDER"
 
+    # Resume guard inputs (RES-01..03): pure bash analysis of the argv, then a
+    # names-and-mtimes lookup. Fail-open; nothing here reads stdin.
+    SHMULCODE_SESS_MODE="new"
+    SHMULCODE_SESS_ID=""
+    SHMULCODE_SESS_PROVIDER=""
+    SHMULCODE_SESS_MODEL=""
+    SHMULCODE_SESS_EXPLICIT=""
+    SHMULCODE_SESS_FORK=0
+    SHMULCODE_SESS_NOINJECT=0
+    if [ -z "$SHMULCODE_ARGS_SUBCOMMAND" ]; then
+      shmulcode_session_analyze ''${SHMULCODE_ARGS_PASSTHROUGH[@]+"''${SHMULCODE_ARGS_PASSTHROUGH[@]}"}
+      if [ "$SHMULCODE_SESS_MODE" != new ] \
+        && { [ "''${SHMULCODE_RESUME_GUARD:-1}" != 0 ] || [ "$want_model" = auto ]; }; then
+        shmulcode_session_lookup
+      fi
+    fi
+
+    # D-29: the ONLY side effect on passthrough is this single warning line; the
+    # effective provider is the inherited one, else anthropic.
+    shmulcode_guard_passthrough() {
+      if [ -n "$SHMULCODE_SESS_ID" ]; then
+        shmulcode_session_warn "$SHMULCODE_SESS_ID" "$SHMULCODE_SESS_PROVIDER" "''${SHMULCODE_PROVIDER:-anthropic}"
+      fi
+    }
+
     # Fast path (D-01): pure bash, nothing here may read stdin.
     if [ -z "$want_model" ] && [ -z "$want_provider" ]; then
-      # resume-guard hook (plan 06)
+      shmulcode_guard_passthrough
       shmulcode_exec "$claude_exe" ''${__orig_argv[@]+"''${__orig_argv[@]}"}
     fi
 
@@ -86,7 +113,22 @@ pkgs.writeShellApplication {
       '{model:(if $m=="" then null else $m end), provider:(if $p=="" then null else $p end)}') \
       || internal "request build failed"
 
-    if [ "$want_model" = "auto" ]; then
+    is_auto_req=0
+    [ "$want_model" != "auto" ] || is_auto_req=1
+    resume_auto=0
+    # D-30: --model auto on a resume with a known session provider reuses that
+    # provider (no chain walk, no credential-pair code).
+    if [ "$is_auto_req" = 1 ] && [ -z "$want_provider" ] && [ "$SHMULCODE_SESS_MODE" != new ] \
+      && [ -n "$SHMULCODE_SESS_ID" ] \
+      && jq -e --arg p "$SHMULCODE_SESS_PROVIDER" '.providers | has($p)' ${cp.tableFile} >/dev/null 2>&1; then
+      resume_auto=1
+      req=$(jq -nc --arg p "$SHMULCODE_SESS_PROVIDER" --arg m "$SHMULCODE_SESS_MODEL" \
+        '{model:(if $m=="" then null else $m end), provider:$p}') \
+        || internal "request build failed"
+    elif [ "$is_auto_req" = 1 ]; then
+      if [ "$SHMULCODE_SESS_MODE" != new ] && [ -z "$want_provider" ]; then
+        printf '%s\n' 'shmulcode: auto: cannot tell which provider this session used — choosing by usage' >&2
+      fi
       # shellcheck source=/dev/null
       . ${cp.autoInputs}
       shmulcode_build_cred_pairs
@@ -119,7 +161,8 @@ pkgs.writeShellApplication {
 
     # Native passthrough (D-15): a native model without --provider is the
     # untouched original argv, --model kept, nothing printed.
-    if [ "$native" = "true" ] && [ "$isauto" != "true" ] && [ -z "$want_provider" ]; then
+    if [ "$native" = "true" ] && [ "$is_auto_req" = 0 ] && [ -z "$want_provider" ]; then
+      shmulcode_guard_passthrough
       shmulcode_exec "$claude_exe" ''${__orig_argv[@]+"''${__orig_argv[@]}"}
     fi
 
@@ -132,7 +175,9 @@ pkgs.writeShellApplication {
     if [ -n "$warning" ]; then
       printf '%s\n' "''${warning//[$'\r\n']/ }" >&2
     fi
-    if [ "$isauto" = "true" ] && [ -n "$reason" ]; then
+    if [ "$resume_auto" = 1 ]; then
+      printf 'shmulcode: auto: resuming session on %s\n' "$provider" >&2
+    elif [ "$isauto" = "true" ] && [ -n "$reason" ]; then
       reason="''${reason//[$'\r\n']/ }"
       printf 'shmulcode: %s\n' "$reason" >&2
     fi
@@ -149,7 +194,32 @@ pkgs.writeShellApplication {
     if [ -n "$model" ] && [ -z "$SHMULCODE_ARGS_SUBCOMMAND" ]; then
       args+=(--model "$model")
     fi
+    # RES-01 / D-27 / D-40: record the session and inject --session-id.
+    # Argv order: --model, --session-id, the remaining tokens. Fail-open.
+    rec_id=""
+    if [ -z "$SHMULCODE_ARGS_SUBCOMMAND" ] && shmulcode_session_dir >/dev/null 2>&1; then
+      if [ "$SHMULCODE_SESS_MODE" = new ] || [ "$SHMULCODE_SESS_FORK" = 1 ]; then
+        if [ -n "$SHMULCODE_SESS_EXPLICIT" ]; then
+          rec_id="$SHMULCODE_SESS_EXPLICIT"
+        elif [ "$SHMULCODE_SESS_NOINJECT" = 0 ]; then
+          sid=$(shmulcode_session_new_id) || sid=""
+          if [ -n "$sid" ]; then
+            args+=(--session-id "$sid")
+            rec_id="$sid"
+          fi
+        fi
+      fi
+    fi
     args+=(''${SHMULCODE_ARGS_PASSTHROUGH[@]+"''${SHMULCODE_ARGS_PASSTHROUGH[@]}"})
+
+    # D-29: a cross-provider resume warns (never blocks); the original record
+    # is never rewritten.
+    if [ "$SHMULCODE_SESS_MODE" != new ] && [ -n "$SHMULCODE_SESS_ID" ]; then
+      shmulcode_session_warn "$SHMULCODE_SESS_ID" "$SHMULCODE_SESS_PROVIDER" "$provider"
+    fi
+    if [ -n "$rec_id" ]; then
+      shmulcode_session_write "$rec_id" "$provider" "$model"
+    fi
 
     shmulcode_exec SHMULCODE_PROVIDER="$provider" SHMULCODE_MODEL="$shmodel" "$engine" ''${args[@]+"''${args[@]}"}
   '';

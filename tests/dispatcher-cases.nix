@@ -80,17 +80,17 @@
     in
     [
       { name = "zai-default"; args = [ "--provider" "zai" ]; stderr_lines = 0;
-        expect = { argv = [ "--model" "glm-5.4" ]; env = zaiEnv; }; }
+        expect = { argv = [ "--model" "glm-5.4" "--session-id" "<SID>" ]; env = zaiEnv; }; }
       { name = "zai-ambient-use-vars"; args = [ "--provider" "zai" ];
         ambient = [ "CLAUDE_CODE_USE_BEDROCK=1" "CLAUDE_CODE_USE_VERTEX=1" "ANTHROPIC_MODEL=ambient-x" ];
-        expect = { argv = [ "--model" "glm-5.4" ]; env = zaiEnv; unset = [ "CLAUDE_CODE_USE_BEDROCK" "CLAUDE_CODE_USE_VERTEX" "ANTHROPIC_MODEL" ]; }; }
+        expect = { argv = [ "--model" "glm-5.4" "--session-id" "<SID>" ]; env = zaiEnv; unset = [ "CLAUDE_CODE_USE_BEDROCK" "CLAUDE_CODE_USE_VERTEX" "ANTHROPIC_MODEL" ]; }; }
       { name = "zai-tier-opus-print"; args = [ "--provider" "zai" "--model" "opus" "-p" "hi" ];
-        expect = { argv = [ "--model" "opus" "-p" "hi" ]; env = zaiEnv; }; }
+        expect = { argv = [ "--model" "opus" "--session-id" "<SID>" "-p" "hi" ]; env = zaiEnv; }; }
       { name = "model-glm-infers-zai"; args = [ "--model" "glm-5.4" "hello" ];
-        expect = { argv = [ "--model" "glm-5.4" "hello" ]; env = zaiEnv; }; }
+        expect = { argv = [ "--model" "glm-5.4" "--session-id" "<SID>" "hello" ]; env = zaiEnv; }; }
       { name = "deepseek-sonnet"; args = [ "--provider" "deepseek" "--model" "sonnet" ];
         expect = {
-          argv = [ "--model" "sonnet" ];
+          argv = [ "--model" "sonnet" "--session-id" "<SID>" ];
           env = {
             SHMULCODE_PROVIDER = "deepseek";
             SHMULCODE_MODEL = "deepseek-flash[1m]";
@@ -100,7 +100,7 @@
         }; }
       { name = "xiaomi-default"; args = [ "--provider" "xiaomi" ];
         expect = {
-          argv = [ "--model" "mimo-v2.6-pro" ];
+          argv = [ "--model" "mimo-v2.6-pro" "--session-id" "<SID>" ];
           env = {
             SHMULCODE_PROVIDER = "xiaomi";
             ANTHROPIC_DEFAULT_HAIKU_MODEL = "mimo-v2.6-flash";
@@ -108,11 +108,11 @@
           };
         }; }
       { name = "dashdash-keeps-tail"; args = [ "--provider" "zai" "--" "--model" "x" ];
-        expect = { argv = [ "--model" "glm-5.4" "--" "--model" "x" ]; env = zaiEnv; }; }
+        expect = { argv = [ "--model" "glm-5.4" "--session-id" "<SID>" "--" "--model" "x" ]; env = zaiEnv; }; }
       { name = "print-before-flags"; args = [ "-p" "hi" "--provider" "zai" "--model" "opus" ];
-        expect = { argv = [ "--model" "opus" "-p" "hi" ]; env = zaiEnv; }; }
+        expect = { argv = [ "--model" "opus" "--session-id" "<SID>" "-p" "hi" ]; env = zaiEnv; }; }
       { name = "model-eq-form"; args = [ "--model=glm-5.4" "--verbose" ];
-        expect = { argv = [ "--model" "glm-5.4" "--verbose" ]; env = zaiEnv; }; }
+        expect = { argv = [ "--model" "glm-5.4" "--session-id" "<SID>" "--verbose" ]; env = zaiEnv; }; }
       { name = "subcommand-no-model"; args = [ "--provider" "zai" "mcp" "list" ];
         expect = { argv = [ "mcp" "list" ]; env = zaiEnv; }; }
       {
@@ -121,7 +121,7 @@
         ambient = anthropicAmbient;
         stderr_lines = 0;
         expect = {
-          argv = [ ];
+          argv = [ "--session-id" "<SID>" ];
           env = { CLAUDE_CODE_USE_POWERSHELL_TOOL = "1"; SHMULCODE_PROVIDER = "anthropic"; SHMULCODE_MODEL = "default"; };
           unset = [ "ANTHROPIC_API_KEY" "ANTHROPIC_AUTH_TOKEN" "ANTHROPIC_BASE_URL" "ANTHROPIC_MODEL"
             "CLAUDE_CODE_SUBAGENT_MODEL" "CLAUDE_CODE_AUTO_MODE_SERVER" ] ++ useVars;
@@ -130,25 +130,25 @@
         };
       }
       { name = "anthropic-tier-opus"; args = [ "--provider" "anthropic" "--model" "opus" ];
-        expect = { argv = [ "--model" "opus" ]; env = { SHMULCODE_PROVIDER = "anthropic"; SHMULCODE_MODEL = "opus"; }; }; }
+        expect = { argv = [ "--model" "opus" "--session-id" "<SID>" ]; env = { SHMULCODE_PROVIDER = "anthropic"; SHMULCODE_MODEL = "opus"; }; }; }
       { name = "anthropic-unverified"; args = [ "--provider" "anthropic" "--model" "nonsense-x" ];
         stderr_lines = 1; stderr_has = [ "unverified" ];
-        expect = { argv = [ "--model" "nonsense-x" ]; env = { SHMULCODE_PROVIDER = "anthropic"; }; }; }
+        expect = { argv = [ "--model" "nonsense-x" "--session-id" "<SID>" ]; env = { SHMULCODE_PROVIDER = "anthropic"; }; }; }
       { name = "passthrough-print-sets-nothing"; args = [ "-p" "hi" ]; stderr_lines = 0;
         expect = { argv = [ "-p" "hi" ]; unset = [ "SHMULCODE_PROVIDER" "SHMULCODE_MODEL" ]; }; }
       { name = "passthrough-model-opus-sets-nothing"; args = [ "--model" "opus" ]; stderr_lines = 0;
         expect = { argv = [ "--model" "opus" ]; unset = [ "SHMULCODE_PROVIDER" "SHMULCODE_MODEL" ]; }; }
       { name = "auto-nocache-native"; args = [ "--model" "auto" ];
         stderr_lines = 1; stderr_first = "shmulcode: auto: ";
-        expect = { argv = [ ]; env = { SHMULCODE_PROVIDER = "anthropic"; }; }; }
+        expect = { argv = [ "--session-id" "<SID>" ]; env = { SHMULCODE_PROVIDER = "anthropic"; }; }; }
       { name = "auto-anthropic-capped-routes-zai"; args = [ "--model" "auto" ]; cache = cappedAnthropic;
         stderr_lines = 1; stderr_first = "shmulcode: auto: "; stderr_has = [ "anthropic" "zai" ];
-        expect = { argv = [ "--model" "glm-5.4" ]; env = zaiEnv; }; }
+        expect = { argv = [ "--model" "glm-5.4" "--session-id" "<SID>" ]; env = zaiEnv; }; }
       { name = "engine-env-missing-78"; args = [ "--provider" "deepseek" ]; remove = "deepcode";
         stderr_first = "deepcode: environment file not found";
         expect = { rc = 78; ran = false; }; }
       { name = "engine-rc-propagates"; args = [ "--provider" "zai" ]; stubRc = 3;
-        expect = { rc = 3; argv = [ "--model" "glm-5.4" ]; }; }
+        expect = { rc = 3; argv = [ "--model" "glm-5.4" "--session-id" "<SID>" ]; }; }
       { name = "err-provider-unknown"; args = [ "--provider" "nope" ]; stderr_lines = 1;
         expect = { rc = 64; ran = false; }; }
       { name = "err-model-unknown"; args = [ "--model" "nosuchmodel" ]; stderr_lines = 1;
@@ -156,7 +156,7 @@
       # Synthetic registry: zai models.subagent = ovr-sub, haiku/sonnet null (D-08, D-21, D-22).
       { name = "override-subagent-and-fallback"; target = "ovr"; args = [ "--provider" "zai" ];
         expect = {
-          argv = [ "--model" "glm-5.4" ];
+          argv = [ "--model" "glm-5.4" "--session-id" "<SID>" ];
           env = zaiEnv // {
             CLAUDE_CODE_SUBAGENT_MODEL = "ovr-sub";
             ANTHROPIC_DEFAULT_SONNET_MODEL = "glm-5.4";
