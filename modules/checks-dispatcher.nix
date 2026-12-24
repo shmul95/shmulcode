@@ -262,6 +262,23 @@
           [ "$(envval "$work/conflict-check.rec" SHMULCODE_PROVIDER)" = deepseek ] \
             || fail "conflicting --provider: last must win"
 
+          # WR-01 (iteration 2): SHMULCODE_ENV_FILE=x zcode --model auto names
+          # the provider through the alias, so the override is honoured exactly
+          # as for claude --provider zai --model auto: the engine exits 78
+          # naming the override path, never the exit-64 refusal.
+          AMB=(SHMULCODE_ENV_FILE=/nonexistent/shmulcode-override-env); STDIN="$work/stdin.in"
+          run_t "$ALIASDIR/zcode" envfile-auto-a -- --model auto
+          run_t "$DISP" envfile-auto-d -- --provider zai --model auto
+          for l in envfile-auto-a envfile-auto-d; do
+            [ "$(cat "$work/$l.rc")" = 78 ] || fail "$l: SHMULCODE_ENV_FILE + --model auto with a named provider: rc $(cat "$work/$l.rc"), want 78"
+            grep -qF /nonexistent/shmulcode-override-env "$work/$l.err" \
+              || fail "$l: stderr does not name the override path"
+            [ ! -e "$work/$l.rec/argv" ] || fail "$l: claude was exec'd"
+          done
+          cmp -s "$work/envfile-auto-a.err" "$work/envfile-auto-d.err" \
+            || fail "alias differs from dispatcher: envfile-auto stderr"
+          echo "ok - parity: zcode --model auto honours SHMULCODE_ENV_FILE"
+
           # Routed new sessions: exactly one injected --session-id <uuid> in BOTH
           # the alias run and the dispatcher run; after normalise_sid they agree.
           sid_parity() { # <alias> <provider> <name> -- argv...

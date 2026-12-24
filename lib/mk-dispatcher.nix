@@ -175,12 +175,14 @@ pkgs.writeShellApplication {
     # CR-03: every provider engine honours SHMULCODE_ENV_FILE first, so the
     # override must only reach the provider it was meant for. It is honoured
     # on a routed launch only when the provider was named with --provider
-    # (directly or through an alias), --model auto was not used, and no
-    # inherited SHMULCODE_PROVIDER (a parent routed session) names a
-    # different provider. Otherwise: one line, exit 64, nothing exec'd.
+    # (directly or through an alias) and no inherited SHMULCODE_PROVIDER (a
+    # parent routed session) names a different provider. --model auto with a
+    # named provider is honoured: autoChoose's chain is then [P], so the
+    # routed provider is always the named one. Otherwise: one line, exit 64,
+    # nothing exec'd.
     # The native engine has no env/key stage, so it is never refused.
     if [ -n "''${SHMULCODE_ENV_FILE:-}" ] && [ "$native" != "true" ]; then
-      if [ -z "$want_provider" ] || [ "$is_auto_req" = 1 ]; then
+      if [ -z "$want_provider" ]; then
         printf '%s\n' "shmulcode: SHMULCODE_ENV_FILE is set but the provider was chosen for you ($provider); name it with --provider or unset SHMULCODE_ENV_FILE" >&2
         exit 64
       fi

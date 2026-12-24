@@ -90,11 +90,14 @@ run_mutant m10 "record umask relaxed" ".#checks.$sys.session-core" dispatch/sess
 run_mutant m11 "warn comparison inverted" ".#checks.$sys.dispatcher-resume" dispatch/session.sh 's/\[\[ "\$2" != "\$3" \]\]/[[ "\$2" == "\$3" ]]/'
 run_mutant m12 "subcommand detected on any positional (CR-01)" ".#checks.$sys.resolver-core" dispatch/args.sh 's/ && "\$seen_pos" -eq 0 \]\]/ ]]/'
 run_mutant m13 "fail-open drops overlay exports (CR-02)" ".#checks.$sys.exact-env" lib/exact-env.nix 's/export "\$1"/: "\$1"/'
-run_mutant m14 "SHMULCODE_ENV_FILE routing rule disabled (CR-03)" ".#checks.$sys.dispatcher-routed" lib/mk-dispatcher.nix 's/if \[ -n "\x27\x27\$\{SHMULCODE_ENV_FILE:-\}" \] && \[ "\$native" != "true" \]; then/if false; then/'
+# m14 reintroduces the iteration-1 over-broad condition (refuse whenever --model
+# auto was used, even with a named provider); m19 disables the rule outright.
+run_mutant m14 "SHMULCODE_ENV_FILE refused for a named provider with --model auto (CR-03 / WR-01 it2)" ".#checks.$sys.dispatcher-routed" lib/mk-dispatcher.nix 's/if \[ -z "\$want_provider" \]; then/if [ -z "\$want_provider" ] || [ "\$is_auto_req" = 1 ]; then/'
 run_mutant m15 "bundled short flags not expanded (WR-01)" ".#checks.$sys.session-core" dispatch/session.sh 's/if \[\[ "\$t" == -\[!-\]\* \]\]; then/if false; then/'
 run_mutant m16 "existing record overwritten (WR-02)" ".#checks.$sys.session-core" dispatch/session.sh 's/ln "\$tmp"/mv -f "\$tmp"/; s/\[\[ ! -e "\$d\/\$id\.json" \]\] \|\| return 0/:/'
 run_mutant m17 "relative XDG_STATE_HOME accepted (WR-03)" ".#checks.$sys.session-core" dispatch/session.sh 's/\[\[ "\$\{XDG_STATE_HOME:-\}" == \/\* \]\]/[[ -n "\${XDG_STATE_HOME:-}" ]]/'
 run_mutant m18 "engine env name drift accepted (WR-05)" ".#checks.$sys.engines-env" lib/mk-instance-launchers.nix 's/assert lib\.assertMsg \(envName == command\)/assert lib.assertMsg true/'
+run_mutant m19 "SHMULCODE_ENV_FILE routing rule disabled (CR-03)" ".#checks.$sys.dispatcher-routed" lib/mk-dispatcher.nix 's/if \[ -n "\x27\x27\$\{SHMULCODE_ENV_FILE:-\}" \] && \[ "\$native" != "true" \]; then/if false; then/'
 }
 
 phase=collect

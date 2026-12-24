@@ -173,6 +173,13 @@
         ambient = [ "SHMULCODE_ENV_FILE=/nonexistent/shmulcode-override-env" ];
         stderr_has = [ "/nonexistent/shmulcode-override-env" ];
         expect = { rc = 78; ran = false; }; }
+      # WR-01 (iteration 2): --model auto with a named provider keeps that
+      # provider (autoChoose chain = [P]), so the override is honoured.
+      { name = "envfile-explicit-provider-auto-honoured"; args = [ "--provider" "zai" "--model" "auto" ];
+        cache = cappedAnthropic;
+        ambient = [ "SHMULCODE_ENV_FILE=/nonexistent/shmulcode-override-env" ];
+        stderr_has = [ "/nonexistent/shmulcode-override-env" ];
+        expect = { rc = 78; ran = false; }; }
       { name = "envfile-inherited-other-session-refused"; args = [ "--provider" "deepseek" ];
         ambient = [ "SHMULCODE_ENV_FILE=/nonexistent/shmulcode-override-env" "SHMULCODE_PROVIDER=zai" ];
         stderr_lines = 1; stderr_has = [ "SHMULCODE_ENV_FILE" "zai" "deepseek" ];

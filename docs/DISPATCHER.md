@@ -78,9 +78,11 @@ rule is:
 
 - The override is honoured only when you name the provider with `--provider`
   (directly or through an alias such as `zcode`). `SHMULCODE_ENV_FILE=x zcode`
-  works as before.
-- A routed launch where the dispatcher chose the provider (`--model auto`, or a
-  foreign `--model <id>` without `--provider`) is refused while
+  works as before, and so do `--provider P --model auto` and
+  `SHMULCODE_ENV_FILE=x zcode --model auto`: with a named provider, auto only
+  picks among that provider's models and never switches provider.
+- A routed launch where the dispatcher chose the provider (`--model auto` or a
+  foreign `--model <id>`, without `--provider`) is refused while
   `SHMULCODE_ENV_FILE` is set. The dispatcher prints one stderr line and exits
   64; nothing is exec'd.
 - An inherited `SHMULCODE_PROVIDER` that names a different provider (you are
