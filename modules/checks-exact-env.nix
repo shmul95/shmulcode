@@ -64,6 +64,14 @@
           env -i 'A=1' ${brokenApp}/bin/broken-app | norm > got_broken
           grep -qx 'A=1' got_broken || fail "fallback did not run the command with the env"
 
+          # fail-open with overlay words (the routed shape, CR-02): the overlay
+          # words must be applied, not exec'd as the command (exit 127)
+          env -i 'A=1' ${brokenApp}/bin/broken-app C=3 D='x y' | norm > got_broken_overlay \
+            || fail "fallback with overlay words did not run the command"
+          grep -qx 'A=1' got_broken_overlay || fail "fallback overlay lost the inherited env"
+          grep -qx 'C=3' got_broken_overlay || fail "fallback overlay C=3 not applied"
+          grep -qx 'D=x y' got_broken_overlay || fail "fallback overlay D not applied"
+
           touch $out
         '';
     };

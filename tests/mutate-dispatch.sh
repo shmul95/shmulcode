@@ -75,6 +75,7 @@ run_mutant m9 "alias drops forwarded args" '.#checks.x86_64-linux.dispatcher-par
 run_mutant m10 "record umask relaxed" '.#checks.x86_64-linux.session-core' dispatch/session.sh 's/umask 077/umask 022/'
 run_mutant m11 "warn comparison inverted" '.#checks.x86_64-linux.dispatcher-resume' dispatch/session.sh 's/\[\[ "\$2" != "\$3" \]\]/[[ "\$2" == "\$3" ]]/'
 run_mutant m12 "subcommand detected on any positional (CR-01)" '.#checks.x86_64-linux.resolver-core' dispatch/args.sh 's/ && "\$seen_pos" -eq 0 \]\]/ ]]/'
+run_mutant m13 "fail-open drops overlay exports (CR-02)" '.#checks.x86_64-linux.exact-env' lib/exact-env.nix 's/export "\$1"/: "\$1"/'
 }
 
 phase=collect

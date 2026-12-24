@@ -14,8 +14,9 @@
 #
 # Documented limits:
 #  - Linux-only. When /proc/$$/environ is unreadable the capture sets
-#    __have_env=0 and shmulcode_exec FAILS OPEN to a plain `exec "$@"`, which
-#    still runs the command (the environment is then bash's, not byte-exact).
+#    __have_env=0 and shmulcode_exec FAILS OPEN: it exports the leading overlay
+#    NAME=VALUE words and plain-execs the rest, which still runs the command
+#    with the overlay applied (the environment is then bash's, not byte-exact).
 #  - SHELLOPTS=xtrace inherited from the caller makes bash trace its own startup
 #    before any statement here can run; that is outside the guarantee (Pitfall 3).
 #    `set +x; set +v` is the first statement so nothing after it is traced.
@@ -38,6 +39,15 @@ in
       if [ "$__have_env" -eq 1 ]; then
         exec ${coreutils}/bin/env -i -- ''${__orig_env[@]+"''${__orig_env[@]}"} "$@"
       else
+        # Fail-open (CR-02): words produced by an expansion are never bash
+        # assignments, so a plain `exec "$@"` would try to run the overlay
+        # word itself (exit 127). Export the leading NAME=VALUE overlay
+        # words, then exec the command.
+        while [ "$#" -gt 0 ] && [[ "$1" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; do
+          # shellcheck disable=SC2163 # exporting the NAME=VALUE word itself
+          export "$1"
+          shift
+        done
         exec "$@"
       fi
     }
