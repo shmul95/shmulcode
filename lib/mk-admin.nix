@@ -102,6 +102,34 @@ let
   listing = import ./models-listing.nix { inherit lib; } providerTable;
   listingFile = pkgs.writeText "shmulcode-models.json" (builtins.toJSON listing);
 
+  # Table provider ids/commands are interpolated into generated shell: gate them.
+  _tableSafe = lib.assertMsg
+    (builtins.all
+      (id: builtins.match "[A-Za-z0-9][A-Za-z0-9._-]*" id != null
+        && builtins.match "[A-Za-z0-9][A-Za-z0-9._-]*" nonNative.${id}.command != null)
+      (builtins.attrNames nonNative))
+    "shmulcode admin: table provider ids and commands must be safe shell tokens";
+
+  # auto-inputs.sh with its @COMMON@ placeholder bound to usage/common.sh (no eval-time read).
+  autoInputs = pkgs.runCommand "shmulcode-auto-inputs.sh" { }
+    "sed 's|@COMMON@|${../usage/common.sh}|' ${../dispatch/auto-inputs.sh} > $out";
+
+  # Credential pairs (D-16): baked keyFile/envFile, else the runtime default.
+  credPairLines = lib.concatMapStrings
+    (id:
+      let
+        cmd = providerTable.providers.${id}.command;
+        v = credentials.${id};
+      in
+      if v == null
+      then "          [ -z \"$cfgdir\" ] || cred_pairs+=(\"${id}=$cfgdir/${cmd}/env\")\n"
+      else "          # shellcheck disable=SC2016\n          cred_pairs+=(${lib.escapeShellArg "${id}=${v}"})\n")
+    (lib.attrNames credentials);
+
+  cmdOfCases = lib.concatMapStrings
+    (id: "            ${id}) echo ${nonNative.${id}.command} ;;\n")
+    (lib.attrNames nonNative);
+
   app = pkgs.writeShellApplication {
       name = "shmulcode";
       runtimeInputs = [ pkgs.coreutils pkgs.jq ];
@@ -323,6 +351,107 @@ let
           fi
         }
 
+        cmd_of() {
+          case "$1" in
+        ${cmdOfCases}    *) echo "$1" ;;
+          esac
+        }
+
+        # D-13: the credential file is only TESTED (-f -r -s), never opened.
+        cred_readable() {
+          local pair p
+          for pair in ''${cred_pairs[@]+"''${cred_pairs[@]}"}; do
+            if [ "''${pair%%=*}" = "$1" ]; then
+              p="$(usage_expand_path "''${pair#*=}" 2>/dev/null)" || return 1
+              [ -f "$p" ] && [ -r "$p" ] && [ -s "$p" ]
+              return
+            fi
+          done
+          return 1
+        }
+
+        cmd_resolve() {
+          local rest=() tok
+          for tok in "$@"; do
+            case "$tok" in
+              --json) json_mode=1 ;;
+              *) rest+=("$tok") ;;
+            esac
+          done
+          # shellcheck source=/dev/null
+          . ${../dispatch/args.sh}
+          # shellcheck source=/dev/null
+          . ${../usage/common.sh}
+          # shellcheck source=/dev/null
+          . ${autoInputs}
+
+          if ! shmulcode_args_scan ''${rest[@]+"''${rest[@]}"}; then
+            cli_fail 64 "$SHMULCODE_ARGS_ERROR"
+          fi
+          if [ "''${#SHMULCODE_ARGS_PASSTHROUGH[@]}" -ne 0 ]; then
+            first_arg="''${SHMULCODE_ARGS_PASSTHROUGH[0]}"
+            cli_fail 64 "shmulcode: resolve: unexpected argument '$first_arg'"
+          fi
+          if [ -z "$SHMULCODE_ARGS_MODEL" ] && [ -z "$SHMULCODE_ARGS_PROVIDER" ]; then
+            cli_fail 64 "shmulcode: resolve needs --model or --provider"
+          fi
+
+          # Credential pairs (D-16); SHMULCODE_ENV_FILE is deliberately ignored.
+          local cfgdir=""
+          if [ -n "''${XDG_CONFIG_HOME:-}" ]; then
+            cfgdir="$XDG_CONFIG_HOME"
+          elif [ -n "''${HOME:-}" ]; then
+            cfgdir="$HOME/.config"
+          fi
+          cred_pairs=()
+        ${credPairLines}
+          local req a rec
+          req=$(jq -nc --arg m "$SHMULCODE_ARGS_MODEL" --arg p "$SHMULCODE_ARGS_PROVIDER" \
+            '{model:(if $m=="" then null else $m end), provider:(if $p=="" then null else $p end)}')
+          if [ "$SHMULCODE_ARGS_MODEL" = "auto" ]; then
+            a=$(shmulcode_auto_inputs ''${cred_pairs[@]+"''${cred_pairs[@]}"})
+            req=$(jq -c --argjson a "$a" '. + {auto:$a}' <<<"$req")
+          fi
+
+          if ! rec=$(jq -n -c -f ${../dispatch/resolve.jq} --slurpfile table ${tableFile} --argjson request "$req") \
+            || [ -z "$rec" ]; then
+            cli_fail 70 "shmulcode: internal error: resolver failed"
+          fi
+
+          local ok code msg prov nat isauto
+          ok=$(jq -r '.ok' <<<"$rec") || cli_fail 70 "shmulcode: internal error: resolver failed"
+          if [ "$ok" != "true" ]; then
+            code=$(jq -r '.code' <<<"$rec")
+            msg=$(jq -r '.message' <<<"$rec")
+            msg="''${msg//[$'\r\n']/ }"
+            if [ "$json_mode" = 1 ]; then printf '%s\n' "$rec"; fi
+            printf '%s\n' "$msg" >&2
+            exit "$code"
+          fi
+
+          prov=$(jq -r '.provider // ""' <<<"$rec")
+          nat=$(jq -r '.native' <<<"$rec")
+          isauto=$(jq -r '.auto' <<<"$rec")
+          if [ "$isauto" = "false" ] && [ "$nat" = "false" ] && [ -n "$prov" ]; then
+            if ! cred_readable "$prov"; then
+              cli_fail 78 "shmulcode: provider '$prov' has no readable credentials — enable it in Home Manager (programs.shmulcode.providers.$prov) or run 'shmulcode init $(cmd_of "$prov")'"
+            fi
+          fi
+
+          if [ "$json_mode" = 1 ]; then
+            printf '%s\n' "$rec"
+          elif [ "$isauto" = "true" ]; then
+            jq -r '"provider=\(.provider // "-") model=\(.model // "-") tier=\(.tier // "-") native=\(.native) auto reason=\(.reason // "-")"' <<<"$rec"
+          else
+            jq -r '"provider=\(.provider // "-") model=\(.model // "-") tier=\(.tier // "-") native=\(.native)"' <<<"$rec"
+          fi
+          msg=$(jq -r '.warning // ""' <<<"$rec")
+          if [ -n "$msg" ]; then
+            msg="''${msg//[$'\r\n']/ }"
+            printf '%s\n' "$msg" >&2
+          fi
+        }
+
         main() {
           # CR-02: `SHELLOPTS=xtrace` in the ambient environment would trace
           # every assignment and test, leaking credential values to stderr.
@@ -335,6 +464,7 @@ let
             doctor|info) require_instance "''${2:-}"; cmd_doctor "$2" ;;
             list) cmd_list ;;
             models) shift; cmd_models "$@" ;;
+            resolve) shift; cmd_resolve "$@" ;;
             *) echo "shmulcode: unknown command: $cmd" >&2; usage; exit 64 ;;
           esac
         }
@@ -345,6 +475,7 @@ let
 in
 assert _nameSafe;
 assert _credsSafe;
+assert _tableSafe;
 pkgs.symlinkJoin {
   name = "shmulcode";
   paths = [ app ];
