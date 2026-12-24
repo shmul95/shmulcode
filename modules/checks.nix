@@ -282,6 +282,20 @@
         home.file.".local/bin/claude" = { enable = false; text = "x"; };
       }];
 
+      # WR-02: claude.package is defined outside `mkIf cfg.enable` (D-23), so a
+      # host with the master switch off can still read it (hosts' Vigil units).
+      # The input-validation gates must guard it there too. Twins differ only
+      # in the keyFile value (store path vs runtime path).
+      hmMasterOff = keyFile: mkHome [{
+        programs.shmulcode = {
+          enable = false;
+          claudeCodePackage = hmStub;
+          providers.zai = { enable = true; inherit keyFile; };
+        };
+      }];
+      hmMasterOffBad = hmMasterOff "/nix/store/0000000000000000000000000000000-zai-key";
+      hmMasterOffOk = hmMasterOff "/run/agenix/zai-key";
+
       # tryEval catches HM's assertion throw; use drvPath to force config + assertions.
       hmTry = x: (builtins.tryEval (builtins.deepSeq x x)).success;
       hmPackageNames = h: map (p: p.name) h.config.home.packages;
@@ -342,6 +356,12 @@
         claudeOwnerFixturesStubBound = builtins.all hmStubBound [
           hmCcNull hmShimClaudeOff hmShimDisabled
         ];
+        # WR-02: master switch off; reading claude.package still validates.
+        masterOffInvalidPackageFails = !(hmTry hmMasterOffBad.config.programs.shmulcode.claude.package.drvPath);
+        masterOffInvalidEnginesFail = !(hmTry hmMasterOffBad.config.programs.shmulcode.claude.engines.zai.drvPath);
+        masterOffValidPackageOk = hmTry hmMasterOffOk.config.programs.shmulcode.claude.package.drvPath;
+        # ...while a server home that never reads it keeps activating.
+        masterOffActivates = hmTry hmMasterOffBad.activationPackage.drvPath;
       };
     in
     {
@@ -941,7 +961,9 @@
               && r.claudeCodeOwnerFails && r.claudeCodeNullOk
               && r.homeFileShimFails && r.homeFileTargetShimFails
               && r.claudeDisabledShimOk && r.shimDisabledEntryOk
-              && r.claudeOwnerFixturesStubBound;
+              && r.claudeOwnerFixturesStubBound
+              && r.masterOffInvalidPackageFails && r.masterOffInvalidEnginesFail
+              && r.masterOffValidPackageOk && r.masterOffActivates;
           in
           if ok
           then pkgs.writeText "hm-module-results" (builtins.toJSON r)

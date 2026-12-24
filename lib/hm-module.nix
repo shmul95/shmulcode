@@ -291,6 +291,161 @@ let
     }))
     (lib.filterAttrs (id: _: registry ? ${id}) enabled);
   adHoc = lib.filterAttrs (id: _: !(registry ? ${id})) launchers;
+
+  # ---- input validation (WR-02) ----
+  # Every gate below guards a value that reaches the dispatcher, an engine or
+  # the provider table. They are emitted as HM assertions under `mkIf cfg.enable`
+  # AND they guard `claude.package`/`claude.engines`, which are defined outside
+  # the mkIf (D-23): a host with `programs.shmulcode.enable = false` that reads
+  # `claude.package` (e.g. a Vigil unit) must not get an unvalidated build.
+  # None of them reads `claude.*` or `home.*`, so there is no eval recursion.
+  validationAssertions = [
+    {
+      # WR-02: check for a store path ANYWHERE in the string, not just as a
+      # prefix (`//nix/store/...` and mid-string paths previously slipped by).
+      # Belt-and-braces: a Nix path literal is already copied into the store
+      # before this runs — this only catches store-path strings, so always
+      # pass a string path, never a path literal.
+      assertion = builtins.all
+        (i: i.envFile == null || !(lib.hasInfix "/nix/store/" i.envFile))
+        instanceValues;
+      message = "programs.shmulcode: envFile must not reference /nix/store — that is a copy of a secret in the world-readable store; pass the runtime path (e.g. config.age.secrets.<n>.path) instead";
+    }
+    {
+      # WR-01: extraEnv is baked into the world-readable store, so it must
+      # never carry a credential. Reject obviously secret-bearing keys.
+      assertion = builtins.all
+        (i: builtins.all
+          (k: builtins.match ".*(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL).*" (lib.toUpper k) == null)
+          (builtins.attrNames i.extraEnv))
+        instanceValues;
+      message = "programs.shmulcode: extraEnv is baked into the Nix store and must not hold credentials — remove any *KEY*/*TOKEN*/*SECRET*/*PASSWORD* entry and put it in the env file instead";
+    }
+    {
+      assertion = builtins.all
+        (i: i.keyFile == null || (i.keyFile != "" && !(lib.hasInfix "/nix/store/" i.keyFile) && pathSafe i.keyFile))
+        instanceValues;
+      message = "programs.shmulcode: keyFile must be a non-empty runtime path string (never a /nix/store path) containing only [A-Za-z0-9_./+{}$:@-]";
+    }
+    {
+      # settings land in the world-readable store: same credential rule as extraEnv.
+      assertion =
+        let
+          secretish = k: builtins.match ".*(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL).*" (lib.toUpper k) != null;
+          envNames = s: builtins.attrNames (s.env or { });
+          all = [ cfg.common.settings ] ++ map (i: i.settings) instanceValues;
+        in builtins.all (s: !(builtins.any secretish (envNames s))) all;
+      message = "programs.shmulcode: settings.env is baked into the Nix store and must not hold credentials — use keyFile";
+    }
+    {
+      # WR-04: an empty any-of group renders invalid bash (`if ; then`).
+      assertion = builtins.all
+        (i: builtins.all
+          (g: !(builtins.isList g) || builtins.length g > 0)
+          i.requiredVars)
+        instanceValues;
+      message = "programs.shmulcode: requiredVars any-of groups must not be empty lists";
+    }
+    {
+      assertion = builtins.all (n: !(enabled ? ${n}) || varSafe (registry.${n}.keyVar or "ANTHROPIC_API_KEY")) instanceNames;
+      message = "programs.shmulcode: registry keyVar must be a shell variable name";
+    }
+    {
+      assertion = builtins.all
+        (n: builtins.all (e: collisions.validModelId e && !(collisions.idCollides e)) cfg.providers.${n}.extraModels)
+        instanceNames;
+      message = "programs.shmulcode: providers.<id>.extraModels entries must be valid model ids that do not collide with native Claude aliases or claude-* ids (offenders: ${lib.concatStringsSep ", " (lib.concatMap (n: map (e: "${n}:${e}") (builtins.filter (e: !(collisions.validModelId e) || collisions.idCollides e) cfg.providers.${n}.extraModels)) instanceNames)})";
+    }
+    {
+      assertion = !(builtins.any (n: builtins.elem n [ "mimocode" "deepcode" "zcode" ]) instanceNames);
+      message = "programs.shmulcode.providers: legacy id (${lib.concatStringsSep ", " (builtins.filter (n: builtins.elem n [ "mimocode" "deepcode" "zcode" ]) instanceNames)}); use xiaomi/deepseek/zai (see docs/MIGRATION.md)";
+    }
+    {
+      assertion = builtins.all (n: !(cfg.providers.${n}.usage ? label)) instanceNames;
+      message = "programs.shmulcode: providers.<id>.usage.label is not supported; usage segments are labelled by provider id";
+    }
+    {
+      assertion = let a = cfg.providers.anthropic or null; in a == null || (a.keyFile == null && a.envFile == null);
+      message = "programs.shmulcode: anthropic is subscription-only: no keyFile/envFile";
+    }
+    {
+      assertion = builtins.all
+        (n: registry ? ${n} || enabled.${n}.envFile != null || enabled.${n}.keyFile != null || (enabled.${n}.extraEnv ? ANTHROPIC_BASE_URL))
+        (builtins.attrNames enabled);
+      message = "programs.shmulcode: provider \"${lib.concatStringsSep ", " (builtins.filter (n: !(registry ? ${n}) && enabled.${n}.envFile == null && enabled.${n}.keyFile == null && !(enabled.${n}.extraEnv ? ANTHROPIC_BASE_URL)) (builtins.attrNames enabled))}\" is not in the registry (${lib.concatStringsSep ", " (builtins.attrNames registry)}); set envFile, keyFile, or extraEnv.ANTHROPIC_BASE_URL";
+    }
+    {
+      assertion = builtins.all
+        (i: i.envFile == null || i.envFile != "")
+        instanceValues;
+      message = "programs.shmulcode: envFile must not be the empty string (it would silently fall back to the XDG/HOME path); use null for runtime resolution";
+    }
+    {
+      assertion = builtins.all
+        (n: nameSafe n && nameSafe cfg.providers.${n}.command)
+        instanceNames;
+      message = "programs.shmulcode: instance names and command must match [A-Za-z0-9][A-Za-z0-9._-]*";
+    }
+    {
+      assertion = builtins.all
+        (i: builtins.all varSafe (flatVars i.requiredVars))
+        instanceValues;
+      message = "programs.shmulcode: requiredVars entries must be shell variable names ([A-Za-z_][A-Za-z0-9_]*)";
+    }
+    {
+      assertion = builtins.all
+        (i: i.envFile == null || pathSafe i.envFile)
+        instanceValues;
+      message = "programs.shmulcode: envFile may contain only [A-Za-z0-9_./+{}$:@-]; no spaces, quotes, command substitution, or ~ (a tilde is never expanded in the baked path)";
+    }
+    {
+      assertion =
+        let cmds = map (i: i.command) enabledValues;
+        in builtins.length cmds == builtins.length (lib.unique cmds);
+      message = "programs.shmulcode: enabled instance commands must be unique (bin/<command> collisions break home.packages)";
+    }
+    {
+      assertion = builtins.all
+        (i: !(builtins.elem i.command [ "claude" "shmulcode" "default" ]))
+        instanceValues;
+      message = "programs.shmulcode: command must not be a reserved name (claude, shmulcode, default)";
+    }
+    {
+      assertion = cfg.auto.chain != [ ];
+      message = "programs.shmulcode.auto.chain must not be empty";
+    }
+    {
+      assertion = builtins.length cfg.auto.chain == builtins.length (lib.unique cfg.auto.chain);
+      message = "programs.shmulcode.auto.chain must not contain duplicates";
+    }
+    {
+      assertion = builtins.all (id: registry ? ${id}) cfg.auto.chain;
+      message = "programs.shmulcode.auto.chain: unknown provider id(s) \"${lib.concatStringsSep ", " (builtins.filter (id: !(registry ? ${id})) cfg.auto.chain)}\"; known ids: ${lib.concatStringsSep ", " (builtins.attrNames registry)}";
+    }
+    {
+      assertion = cfg.auto.thresholds != { };
+      message = "programs.shmulcode.auto.thresholds must not be empty (no window could ever be over); known windows: ${lib.concatStringsSep ", " autoWindows}";
+    }
+    {
+      assertion = builtins.all (k: builtins.elem k autoWindows) (builtins.attrNames cfg.auto.thresholds);
+      message = "programs.shmulcode.auto.thresholds: unknown window name(s) \"${lib.concatStringsSep ", " (builtins.filter (k: !(builtins.elem k autoWindows)) (builtins.attrNames cfg.auto.thresholds))}\"; known windows: ${lib.concatStringsSep ", " autoWindows}";
+    }
+    {
+      # D-19 "enabled" rule, enforced for an EXPLICITLY set chain only (D-30):
+      # the default chain names zai and deepseek, which most hosts do not enable,
+      # so enforcing it there would break every existing home. The runtime stays
+      # safe either way: a non-enabled provider has no credential pair, so the
+      # resolver reports it "no credentials" and skips it. anthropic is native
+      # (never in `enabled`), hence the nativeOf special case.
+      assertion = options.programs.shmulcode.auto.chain.highestPrio >= 1500  # mkOptionDefault: nothing set explicitly
+        || builtins.all (id: nativeOf id != null || enabled ? ${id}) cfg.auto.chain;
+      message = "programs.shmulcode.auto.chain names provider(s) that are not enabled: \"${lib.concatStringsSep ", " (builtins.filter (id: nativeOf id == null && !(enabled ? ${id})) cfg.auto.chain)}\"; enable them under programs.shmulcode.providers.<id>.enable or remove them from the chain";
+    }
+  ];
+  validationErrors = map (a: a.message) (builtins.filter (a: !a.assertion) validationAssertions);
+  guardValid = v:
+    if validationErrors == [ ] then v
+    else throw "programs.shmulcode: invalid configuration (validated even when programs.shmulcode.enable = false, because claude.package/claude.engines were read):\n- ${lib.concatStringsSep "\n- " validationErrors}";
 in
 {
   imports = packModules ++ [ ./hm-packs.nix ];
@@ -579,9 +734,10 @@ in
   config = lib.mkMerge [
     {
       # D-23: defined outside mkIf so hosts reading these keep evaluating when
-      # shmulcode is off. Values are lazy.
-      programs.shmulcode.claude.package = dispatcher;
-      programs.shmulcode.claude.engines = registryEngines // { anthropic = nativeEngine; };
+      # shmulcode is off. Values are lazy. WR-02: guarded by the input-validation
+      # gates, which would otherwise be skipped when the master switch is off.
+      programs.shmulcode.claude.package = guardValid dispatcher;
+      programs.shmulcode.claude.engines = guardValid (registryEngines // { anthropic = nativeEngine; });
     }
     (lib.mkIf cfg.enable {
     programs.shmulcode.catalog = catalogFile;
@@ -612,148 +768,7 @@ in
           && builtins.any (e: e.enable && e.target == ".local/bin/claude") (builtins.attrValues config.home.file));
         message = "programs.shmulcode: home.file targets .local/bin/claude (a hand-written claude shim); remove it or set programs.shmulcode.claude.enable = false";
       }
-      {
-        # WR-02: check for a store path ANYWHERE in the string, not just as a
-        # prefix (`//nix/store/...` and mid-string paths previously slipped by).
-        # Belt-and-braces: a Nix path literal is already copied into the store
-        # before this runs — this only catches store-path strings, so always
-        # pass a string path, never a path literal.
-        assertion = builtins.all
-          (i: i.envFile == null || !(lib.hasInfix "/nix/store/" i.envFile))
-          instanceValues;
-        message = "programs.shmulcode: envFile must not reference /nix/store — that is a copy of a secret in the world-readable store; pass the runtime path (e.g. config.age.secrets.<n>.path) instead";
-      }
-      {
-        # WR-01: extraEnv is baked into the world-readable store, so it must
-        # never carry a credential. Reject obviously secret-bearing keys.
-        assertion = builtins.all
-          (i: builtins.all
-            (k: builtins.match ".*(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL).*" (lib.toUpper k) == null)
-            (builtins.attrNames i.extraEnv))
-          instanceValues;
-        message = "programs.shmulcode: extraEnv is baked into the Nix store and must not hold credentials — remove any *KEY*/*TOKEN*/*SECRET*/*PASSWORD* entry and put it in the env file instead";
-      }
-      {
-        assertion = builtins.all
-          (i: i.keyFile == null || (i.keyFile != "" && !(lib.hasInfix "/nix/store/" i.keyFile) && pathSafe i.keyFile))
-          instanceValues;
-        message = "programs.shmulcode: keyFile must be a non-empty runtime path string (never a /nix/store path) containing only [A-Za-z0-9_./+{}$:@-]";
-      }
-      {
-        # settings land in the world-readable store: same credential rule as extraEnv.
-        assertion =
-          let
-            secretish = k: builtins.match ".*(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL).*" (lib.toUpper k) != null;
-            envNames = s: builtins.attrNames (s.env or { });
-            all = [ cfg.common.settings ] ++ map (i: i.settings) instanceValues;
-          in builtins.all (s: !(builtins.any secretish (envNames s))) all;
-        message = "programs.shmulcode: settings.env is baked into the Nix store and must not hold credentials — use keyFile";
-      }
-      {
-        # WR-04: an empty any-of group renders invalid bash (`if ; then`).
-        assertion = builtins.all
-          (i: builtins.all
-            (g: !(builtins.isList g) || builtins.length g > 0)
-            i.requiredVars)
-          instanceValues;
-        message = "programs.shmulcode: requiredVars any-of groups must not be empty lists";
-      }
-      {
-        assertion = builtins.all (n: !(enabled ? ${n}) || varSafe (registry.${n}.keyVar or "ANTHROPIC_API_KEY")) instanceNames;
-        message = "programs.shmulcode: registry keyVar must be a shell variable name";
-      }
-      {
-        assertion = builtins.all
-          (n: builtins.all (e: collisions.validModelId e && !(collisions.idCollides e)) cfg.providers.${n}.extraModels)
-          instanceNames;
-        message = "programs.shmulcode: providers.<id>.extraModels entries must be valid model ids that do not collide with native Claude aliases or claude-* ids (offenders: ${lib.concatStringsSep ", " (lib.concatMap (n: map (e: "${n}:${e}") (builtins.filter (e: !(collisions.validModelId e) || collisions.idCollides e) cfg.providers.${n}.extraModels)) instanceNames)})";
-      }
-      {
-        assertion = !(builtins.any (n: builtins.elem n [ "mimocode" "deepcode" "zcode" ]) instanceNames);
-        message = "programs.shmulcode.providers: legacy id (${lib.concatStringsSep ", " (builtins.filter (n: builtins.elem n [ "mimocode" "deepcode" "zcode" ]) instanceNames)}); use xiaomi/deepseek/zai (see docs/MIGRATION.md)";
-      }
-      {
-        assertion = builtins.all (n: !(cfg.providers.${n}.usage ? label)) instanceNames;
-        message = "programs.shmulcode: providers.<id>.usage.label is not supported; usage segments are labelled by provider id";
-      }
-      {
-        assertion = let a = cfg.providers.anthropic or null; in a == null || (a.keyFile == null && a.envFile == null);
-        message = "programs.shmulcode: anthropic is subscription-only: no keyFile/envFile";
-      }
-      {
-        assertion = builtins.all
-          (n: registry ? ${n} || enabled.${n}.envFile != null || enabled.${n}.keyFile != null || (enabled.${n}.extraEnv ? ANTHROPIC_BASE_URL))
-          (builtins.attrNames enabled);
-        message = "programs.shmulcode: provider \"${lib.concatStringsSep ", " (builtins.filter (n: !(registry ? ${n}) && enabled.${n}.envFile == null && enabled.${n}.keyFile == null && !(enabled.${n}.extraEnv ? ANTHROPIC_BASE_URL)) (builtins.attrNames enabled))}\" is not in the registry (${lib.concatStringsSep ", " (builtins.attrNames registry)}); set envFile, keyFile, or extraEnv.ANTHROPIC_BASE_URL";
-      }
-      {
-        assertion = builtins.all
-          (i: i.envFile == null || i.envFile != "")
-          instanceValues;
-        message = "programs.shmulcode: envFile must not be the empty string (it would silently fall back to the XDG/HOME path); use null for runtime resolution";
-      }
-      {
-        assertion = builtins.all
-          (n: nameSafe n && nameSafe cfg.providers.${n}.command)
-          instanceNames;
-        message = "programs.shmulcode: instance names and command must match [A-Za-z0-9][A-Za-z0-9._-]*";
-      }
-      {
-        assertion = builtins.all
-          (i: builtins.all varSafe (flatVars i.requiredVars))
-          instanceValues;
-        message = "programs.shmulcode: requiredVars entries must be shell variable names ([A-Za-z_][A-Za-z0-9_]*)";
-      }
-      {
-        assertion = builtins.all
-          (i: i.envFile == null || pathSafe i.envFile)
-          instanceValues;
-        message = "programs.shmulcode: envFile may contain only [A-Za-z0-9_./+{}$:@-]; no spaces, quotes, command substitution, or ~ (a tilde is never expanded in the baked path)";
-      }
-      {
-        assertion =
-          let cmds = map (i: i.command) enabledValues;
-          in builtins.length cmds == builtins.length (lib.unique cmds);
-        message = "programs.shmulcode: enabled instance commands must be unique (bin/<command> collisions break home.packages)";
-      }
-      {
-        assertion = builtins.all
-          (i: !(builtins.elem i.command [ "claude" "shmulcode" "default" ]))
-          instanceValues;
-        message = "programs.shmulcode: command must not be a reserved name (claude, shmulcode, default)";
-      }
-      {
-        assertion = cfg.auto.chain != [ ];
-        message = "programs.shmulcode.auto.chain must not be empty";
-      }
-      {
-        assertion = builtins.length cfg.auto.chain == builtins.length (lib.unique cfg.auto.chain);
-        message = "programs.shmulcode.auto.chain must not contain duplicates";
-      }
-      {
-        assertion = builtins.all (id: registry ? ${id}) cfg.auto.chain;
-        message = "programs.shmulcode.auto.chain: unknown provider id(s) \"${lib.concatStringsSep ", " (builtins.filter (id: !(registry ? ${id})) cfg.auto.chain)}\"; known ids: ${lib.concatStringsSep ", " (builtins.attrNames registry)}";
-      }
-      {
-        assertion = cfg.auto.thresholds != { };
-        message = "programs.shmulcode.auto.thresholds must not be empty (no window could ever be over); known windows: ${lib.concatStringsSep ", " autoWindows}";
-      }
-      {
-        assertion = builtins.all (k: builtins.elem k autoWindows) (builtins.attrNames cfg.auto.thresholds);
-        message = "programs.shmulcode.auto.thresholds: unknown window name(s) \"${lib.concatStringsSep ", " (builtins.filter (k: !(builtins.elem k autoWindows)) (builtins.attrNames cfg.auto.thresholds))}\"; known windows: ${lib.concatStringsSep ", " autoWindows}";
-      }
-      {
-        # D-19 "enabled" rule, enforced for an EXPLICITLY set chain only (D-30):
-        # the default chain names zai and deepseek, which most hosts do not enable,
-        # so enforcing it there would break every existing home. The runtime stays
-        # safe either way: a non-enabled provider has no credential pair, so the
-        # resolver reports it "no credentials" and skips it. anthropic is native
-        # (never in `enabled`), hence the nativeOf special case.
-        assertion = options.programs.shmulcode.auto.chain.highestPrio >= 1500  # mkOptionDefault: nothing set explicitly
-          || builtins.all (id: nativeOf id != null || enabled ? ${id}) cfg.auto.chain;
-        message = "programs.shmulcode.auto.chain names provider(s) that are not enabled: \"${lib.concatStringsSep ", " (builtins.filter (id: nativeOf id == null && !(enabled ? ${id})) cfg.auto.chain)}\"; enable them under programs.shmulcode.providers.<id>.enable or remove them from the chain";
-      }
-    ];
+    ] ++ validationAssertions;
     })
   ];
 }
