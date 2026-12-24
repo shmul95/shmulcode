@@ -36,6 +36,13 @@
       url = "github:shmul95/shmulsidian-pack";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    # claudium: dedicated Chromium for Claude Code. Its CLAUDE.md pointer is
+    # composed by the host (programs.shmulcode.claudium.claudeMdFragment).
+    claudium = {
+      url = "github:shmul95/claudium";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs = inputs:
