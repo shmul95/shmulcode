@@ -187,7 +187,7 @@ pkgs.writeShellApplication {
         exit 64
       fi
       if [ -n "''${SHMULCODE_PROVIDER:-}" ] && [ "$SHMULCODE_PROVIDER" != "$provider" ]; then
-        printf '%s\n' "shmulcode: SHMULCODE_ENV_FILE is set inside a ''${SHMULCODE_PROVIDER//[$'\r\n']/ } session; refusing to apply it to $provider (unset SHMULCODE_ENV_FILE)" >&2
+        printf '%s\n' "shmulcode: SHMULCODE_ENV_FILE is set inside a ''${SHMULCODE_PROVIDER//[^A-Za-z0-9._-]/?} session; refusing to apply it to $provider (unset SHMULCODE_ENV_FILE)" >&2
         exit 64
       fi
     fi

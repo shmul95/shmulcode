@@ -184,6 +184,13 @@
         ambient = [ "SHMULCODE_ENV_FILE=/nonexistent/shmulcode-override-env" "SHMULCODE_PROVIDER=zai" ];
         stderr_lines = 1; stderr_has = [ "SHMULCODE_ENV_FILE" "zai" "deepseek" ];
         expect = { rc = 64; ran = false; }; }
+      # IN-06: the inherited SHMULCODE_PROVIDER is allowlist-sanitised in the
+      # refusal line (ESC and '[' become '?'), like shmulcode_session_warn.
+      { name = "envfile-inherited-provider-sanitised"; args = [ "--provider" "deepseek" ];
+        ambient = [ "SHMULCODE_ENV_FILE=/nonexistent/shmulcode-override-env"
+          "SHMULCODE_PROVIDER=z${builtins.fromJSON ''"\u001b"''}[31mai" ];
+        stderr_lines = 1; stderr_has = [ "inside a z??31mai session" ];
+        expect = { rc = 64; ran = false; }; }
       { name = "envfile-inherited-same-provider-honoured"; args = [ "--provider" "zai" ];
         ambient = [ "SHMULCODE_ENV_FILE=/nonexistent/shmulcode-override-env" "SHMULCODE_PROVIDER=zai" ];
         stderr_has = [ "/nonexistent/shmulcode-override-env" ];

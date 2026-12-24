@@ -99,6 +99,7 @@ run_mutant m17 "relative XDG_STATE_HOME accepted (WR-03)" ".#checks.$sys.session
 run_mutant m18 "engine env name drift accepted (WR-05)" ".#checks.$sys.engines-env" lib/mk-instance-launchers.nix 's/assert lib\.assertMsg \(envName == command\)/assert lib.assertMsg true/'
 run_mutant m19 "SHMULCODE_ENV_FILE routing rule disabled (CR-03)" ".#checks.$sys.dispatcher-routed" lib/mk-dispatcher.nix 's/if \[ -n "\x27\x27\$\{SHMULCODE_ENV_FILE:-\}" \] && \[ "\$native" != "true" \]; then/if false; then/'
 run_mutant m20 "bundle bin/claude shadowed by claude-code (WR-02 it2)" ".#checks.$sys.bundle-layout" modules/checks.nix 's/paths = stubSurface\.bundleLaunchers \+\+/paths = [ stubClaude ] ++ stubSurface.bundleLaunchers ++/'
+run_mutant m21 "inherited provider not sanitised in the refusal (IN-06)" ".#checks.$sys.dispatcher-routed" lib/mk-dispatcher.nix 's/SHMULCODE_PROVIDER\/\/\[\^A-Za-z0-9\._-\]\/\?\} session/SHMULCODE_PROVIDER} session/'
 }
 
 phase=collect
