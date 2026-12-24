@@ -98,6 +98,7 @@ run_mutant m16 "existing record overwritten (WR-02)" ".#checks.$sys.session-core
 run_mutant m17 "relative XDG_STATE_HOME accepted (WR-03)" ".#checks.$sys.session-core" dispatch/session.sh 's/\[\[ "\$\{XDG_STATE_HOME:-\}" == \/\* \]\]/[[ -n "\${XDG_STATE_HOME:-}" ]]/'
 run_mutant m18 "engine env name drift accepted (WR-05)" ".#checks.$sys.engines-env" lib/mk-instance-launchers.nix 's/assert lib\.assertMsg \(envName == command\)/assert lib.assertMsg true/'
 run_mutant m19 "SHMULCODE_ENV_FILE routing rule disabled (CR-03)" ".#checks.$sys.dispatcher-routed" lib/mk-dispatcher.nix 's/if \[ -n "\x27\x27\$\{SHMULCODE_ENV_FILE:-\}" \] && \[ "\$native" != "true" \]; then/if false; then/'
+run_mutant m20 "bundle bin/claude shadowed by claude-code (WR-02 it2)" ".#checks.$sys.bundle-layout" modules/checks.nix 's/paths = stubSurface\.bundleLaunchers \+\+/paths = [ stubClaude ] ++ stubSurface.bundleLaunchers ++/'
 }
 
 phase=collect

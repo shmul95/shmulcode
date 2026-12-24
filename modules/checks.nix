@@ -419,8 +419,12 @@
           touch "$OUT"
         '';
 
-        # DIST-03 + ADMIN-03 bundling (Phase 19 D-24): the default bundle is claude, one bin per
-        # instance plus `shmulcode`, and never `claude`. Uses stubBundle, never
+        # DIST-03 + ADMIN-03 bundling (Phase 19 D-24): the default bundle's bin/
+        # is exactly: one `claude` that is the dispatcher, one bin per instance
+        # (aliases and legacy launchers, each resolving to its own package) and
+        # `shmulcode`. Never claude-code's own binary or `.claude-wrapped`.
+        # symlinkJoin resolves bin/ collisions silently, so the layout is
+        # asserted on the built output. Uses stubBundle, never
         # ps.config.packages.default, so this check does not pull claude-code in.
         bundle-layout = pkgs.runCommand "bundle-layout" {
           nativeBuildInputs = [ pkgs.coreutils pkgs.gnugrep ];
@@ -429,6 +433,22 @@
           OUT=$out
           fail() { echo "FAIL: $*" >&2; exit 1; }
           B=${stubBundle}
+          for n in claude ${lib.concatStringsSep " " (builtins.attrNames instances)} shmulcode; do
+            test -x "$B/bin/$n" || fail "bundle missing bin/$n"
+          done
+          count=$(find "$B/bin" -mindepth 1 -maxdepth 1 | wc -l)
+          [ "$count" -eq ${toString (builtins.length (builtins.attrNames instances) + 2)} ] \
+            || { ls -la "$B/bin" >&2; fail "bundle bin count $count, want ${toString (builtins.length (builtins.attrNames instances) + 2)}"; }
+          [ "$(readlink -f "$B/bin/claude")" = "$(readlink -f ${stubSurface.dispatcher}/bin/claude)" ] \
+            || fail "bin/claude is not the dispatcher"
+          [ "$(readlink -f "$B/bin/claude")" != "$(readlink -f ${lib.getExe stubClaude})" ] \
+            || fail "bin/claude is claude-code's own binary"
+          ${lib.concatMapStrings (n: ''
+            [ "$(readlink -f "$B/bin/${n}")" = "$(readlink -f ${lib.getExe stubSurface.launcherSet.${n}})" ] \
+              || fail "bin/${n} is not its own launcher"
+          '') (builtins.attrNames stubSurface.launcherSet)}
+          [ ! -e "$B/bin/.claude-wrapped" ] || fail "bundle ships claude-code (.claude-wrapped)"
+          [ ! -e "$B/bin/claude-code" ] || fail "bundle ships a claude-code binary"
           # The admin command is diagnostics only: it must never launch claude.
           if grep -qE 'exec /nix/store/[^ "]+/bin/claude' "$B/bin/shmulcode"; then
             fail "admin command execs claude"
