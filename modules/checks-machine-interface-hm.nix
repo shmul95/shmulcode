@@ -1,7 +1,8 @@
 # checks.machine-interface-hm: the Home Manager-built `shmulcode` admin embeds
 # the HM-merged provider table and the baked credential paths (D-07, D-16), and
-# ships the completion files. Two HM homes are built: one with an overridden (glm-5.1)
-# opus tier and a baked ${XDG_RUNTIME_DIR} key path, one on the runtime default.
+# ships the completion files. Three HM homes are built: one with an overridden (glm-5.1)
+# opus tier and a baked ${XDG_RUNTIME_DIR} key path, one on the runtime default,
+# one with $HOME / ${SHMULCODE_MI_DIR} baked paths (WR-02).
 { inputs, config, ... }:
 let topConfig = config; in
 {
@@ -42,6 +43,20 @@ let topConfig = config; in
       hmRuntime = mkHome [{
         programs.shmulcode.providers.zai = { enable = true; package = stub; };
       }];
+      # WR-02: baked paths referencing arbitrary runtime variables, expanded
+      # like the launcher (bare $NAME, braced ''${NAME}, unset -> empty segment).
+      hmVars = mkHome [{
+        programs.shmulcode.providers.zai = {
+          enable = true;
+          envFile = "$HOME/.secrets/zai.env";
+          package = stub;
+        };
+        programs.shmulcode.providers.deepseek = {
+          enable = true;
+          keyFile = "\${SHMULCODE_MI_DIR}/ds-key";
+          package = stub;
+        };
+      }];
     in
     {
       checks.machine-interface-hm = pkgs.runCommand "shmulcode-machine-interface-hm"
@@ -49,6 +64,7 @@ let topConfig = config; in
           nativeBuildInputs = [ pkgs.bash pkgs.jq pkgs.coreutils pkgs.gnugrep ];
           HM_ADMIN = adminOf "keyFile home" hmKey;
           HM_RT = adminOf "runtime-default home" hmRuntime;
+          HM_VARS = adminOf "variable-path home" hmVars;
           FLAKE_ADMIN = config.packages.shmulcode;
           CAT = "${pkgs.coreutils}/bin";
         }

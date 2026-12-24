@@ -15,9 +15,10 @@ run_with() { # $1 binary, rest = args; stdout -> $work/o, stderr -> $work/e
   shift
   rc=0
   env -i HOME="$work" XDG_CONFIG_HOME="$work/xdg" XDG_RUNTIME_DIR="$work/run" \
-    SHMULCODE_USAGE_CACHE="$work/cache.json" PATH="$CAT" \
+    SHMULCODE_USAGE_CACHE="$work/cache.json" PATH="$CAT" ${XENV[@]+"${XENV[@]}"} \
     "$bin" "$@" >"$work/o" 2>"$work/e" </dev/null || rc=$?
 }
+XENV=()
 one_line() { [ "$(wc -l <"$1")" -eq 1 ] && [ "$(wc -c <"$1")" -gt 1 ]; }
 
 # ---- the HM table, not the flake table, is embedded ----
@@ -71,6 +72,45 @@ chmod 600 "$work/xdg/zcode/env"
 run_with "$HM_RT/bin/shmulcode" resolve --provider zai --json
 [ "$rc" -eq 0 ] || fail "runtime default present: expected 0 (got $rc)"
 pass "runtime-default credential path"
+
+# ---- WR-02: baked paths with runtime variables expand like the launcher ----
+# zai envFile = "$HOME/.secrets/zai.env"; deepseek keyFile = "${SHMULCODE_MI_DIR}/ds-key".
+run_with "$HM_VARS/bin/shmulcode" resolve --provider zai --json
+[ "$rc" -eq 78 ] || fail "\$HOME envFile absent: expected 78 (got $rc)"
+mkdir -p "$work/.secrets"
+printf 'export CANARY_VALUE=%s\n' "$LEAKVAL" > "$work/.secrets/zai.env"
+chmod 600 "$work/.secrets/zai.env"
+run_with "$HM_VARS/bin/shmulcode" resolve --provider zai --json
+[ "$rc" -eq 0 ] || fail "\$HOME envFile present: expected 0 (got $rc): $(cat "$work/e")"
+# auto: anthropic capped -> the next configured provider. zai is configured only
+# if its $HOME path is expanded; otherwise auto would skip it for deepseek.
+printf '{"anthropic":{"kind":"windows","windows":[{"name":"7d","pct":97,"resets_at":null}],"fetched_at":"%s"}}\n' \
+  "$(date -u +%FT%TZ)" > "$work/cache.json"
+run_with "$HM_VARS/bin/shmulcode" resolve --model auto --json
+[ "$rc" -eq 0 ] || fail "auto with \$HOME envFile: exit $rc"
+jq -e '.ok == true and .auto == true and .provider == "zai"' "$work/o" >/dev/null \
+  || fail "auto must pick zai via its \$HOME envFile: $(cat "$work/o")"
+rm -f "$work/cache.json"
+# braced arbitrary variable; unset -> empty segment (/ds-key), exactly like the launcher.
+mkdir -p "$work/mi"
+printf 'export CANARY_VALUE=%s\n' "$LEAKVAL" > "$work/mi/ds-key"
+chmod 600 "$work/mi/ds-key"
+run_with "$HM_VARS/bin/shmulcode" resolve --provider deepseek --json
+[ "$rc" -eq 78 ] || fail "unset \${SHMULCODE_MI_DIR}: expected 78 (got $rc)"
+one_line "$work/e" || fail "unset variable 78: one stderr line"
+XENV=(SHMULCODE_MI_DIR="$work/mi")
+run_with "$HM_VARS/bin/shmulcode" resolve --provider deepseek --json
+[ "$rc" -eq 0 ] || fail "set \${SHMULCODE_MI_DIR}: expected 0 (got $rc): $(cat "$work/e")"
+for args in "resolve --provider zai --json" "resolve --provider deepseek --json" "resolve --model auto --json" \
+  "resolve --model glm-5.4 --provider deepseek --json"; do
+  # shellcheck disable=SC2086
+  run_with "$HM_VARS/bin/shmulcode" $args
+  if cat "$work/o" "$work/e" | grep -qF -e "$LEAKVAL" -e ".secrets" -e "ds-key" -e "$work"; then
+    fail "leak in output of: $args"
+  fi
+done
+XENV=()
+pass "baked \$HOME / \${VAR} paths expand like the launcher (unset -> empty segment)"
 
 # ---- leak sweep ----
 for args in "models --json" "resolve --provider zai --json" "resolve --model opus --provider zai --json" \

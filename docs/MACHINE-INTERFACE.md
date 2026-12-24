@@ -88,6 +88,13 @@ when baked, else `envFile`, else the runtime default
 runtime default for every provider. `SHMULCODE_ENV_FILE` is ignored. The Home
 Manager build uses the Home Manager-merged provider table.
 
+Baked paths are expanded the way the launcher expands them: every `$NAME` or
+`${NAME}` reference is replaced from the environment, and an unset variable
+becomes an empty segment. The one exception is `${XDG_RUNTIME_DIR}`: when it is
+unset, `resolve` falls back to `/run/user/<uid>`. Other parameter-expansion
+forms, such as `${NAME:-default}`, are not expanded. Keep baked paths to plain
+references.
+
 ## Completions (bash and zsh)
 
 What is completed, for `claude`:

@@ -123,7 +123,7 @@ let
       in
       if v == null
       then "          [ -z \"$cfgdir\" ] || cred_pairs+=(\"${id}=$cfgdir/${cmd}/env\")\n"
-      else "          # shellcheck disable=SC2016\n          cred_pairs+=(${lib.escapeShellArg "${id}=${v}"})\n")
+      else "          # shellcheck disable=SC2016\n          p=\"$(expand_baked ${lib.escapeShellArg v})\"\n          cred_pairs+=(${lib.escapeShellArg "${id}="}\"$p\")\n")
     (lib.attrNames credentials);
 
   cmdOfCases = lib.concatMapStrings
@@ -362,12 +362,39 @@ let
           esac
         }
 
+        # WR-02: expand a baked credential path the way the launcher does
+        # (`set +u; key_file="<baked>"`): every $NAME / ''${NAME} reference is
+        # replaced from the environment, an unset one by an empty segment.
+        # ''${XDG_RUNTIME_DIR} keeps usage_expand_path's /run/user/<uid>
+        # fallback (Phase 17 D-21) because that runs first. Single left-to-right
+        # pass with indirect expansion: no eval, substituted values are never
+        # re-expanded. The result is never printed.
+        expand_baked() {
+          local s out="" name
+          local re_braced='^\{([A-Za-z_][A-Za-z0-9_]*)\}(.*)$'
+          local re_bare='^([A-Za-z_][A-Za-z0-9_]*)(.*)$'
+          s="$(usage_expand_path "$1")"
+          while [[ "$s" == *'$'* ]]; do
+            out+="''${s%%\$*}"
+            s="''${s#*\$}"
+            if [[ "$s" =~ $re_braced ]] || [[ "$s" =~ $re_bare ]]; then
+              name="''${BASH_REMATCH[1]}"
+              s="''${BASH_REMATCH[2]}"
+              out+="''${!name:-}"
+            else
+              out+='$'
+            fi
+          done
+          printf '%s' "$out$s"
+        }
+
         # D-13: the credential file is only TESTED (-f -r -s), never opened.
+        # Pairs hold already-expanded paths (expand_baked / the runtime default).
         cred_readable() {
           local pair p
           for pair in ''${cred_pairs[@]+"''${cred_pairs[@]}"}; do
             if [ "''${pair%%=*}" = "$1" ]; then
-              p="$(usage_expand_path "''${pair#*=}" 2>/dev/null)" || return 1
+              p="''${pair#*=}"
               [ -f "$p" ] && [ -r "$p" ] && [ -s "$p" ]
               return
             fi
@@ -409,7 +436,8 @@ let
             cfgdir="$HOME/.config"
           fi
           cred_pairs=()
-          : "$cfgdir" # unused when every credential path is baked
+          local p=""
+          : "$cfgdir" "$p" # unused when every credential path is baked / none is
         ${credPairLines}
           local req a rec
           req=$(jq -nc --arg m "$SHMULCODE_ARGS_MODEL" --arg p "$SHMULCODE_ARGS_PROVIDER" \
