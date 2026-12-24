@@ -99,6 +99,11 @@
           [ "$rc" = 0 ] || fail "bad uuid must return 0"
           [ ! -e "$d/not-a-uuid.json" ] || fail "bad uuid was written"
           if (unset HOME XDG_STATE_HOME; shmulcode_session_dir) >/dev/null; then fail "dir must fail without HOME"; fi
+          # WR-03: a relative XDG_STATE_HOME is ignored (XDG spec); a relative
+          # HOME is not usable either.
+          [ "$(XDG_STATE_HOME=state shmulcode_session_dir)" = "$HOME/.local/state/shmulcode/sessions" ] \
+            || fail "relative XDG_STATE_HOME must fall back to HOME"
+          if (XDG_STATE_HOME=state HOME=h shmulcode_session_dir) >/dev/null; then fail "relative HOME must not be used"; fi
           echo "ok - write is fail-open"
 
           # ---- new_id ----

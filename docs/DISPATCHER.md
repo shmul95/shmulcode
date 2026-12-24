@@ -131,6 +131,11 @@ Routed new sessions get an injected `--session-id <uuid>` and a record:
 {"v":1,"provider":"<id>","model":"<id>","started":"<timestamp>"}
 ```
 
+A relative `XDG_STATE_HOME` is ignored, as the XDG Base Directory spec
+requires, and `$HOME/.local/state` is used. With no absolute base, nothing is
+recorded. `CLAUDE_CONFIG_DIR` is used as given for the `-c` lookup, because
+Claude Code resolves it the same way from the same working directory.
+
 Only ids and a timestamp: no paths, prompts or secrets. The file is mode 600
 in a mode 700 directory and is written atomically. A failure (no `HOME`,
 read-only filesystem, no uuid tool) skips recording silently and never blocks

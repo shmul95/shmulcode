@@ -20,11 +20,14 @@
 
 shmulcode_session_uuid_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 
-# The record directory; rc 1 when neither XDG_STATE_HOME nor HOME is known.
+# The record directory; rc 1 when neither XDG_STATE_HOME nor HOME is a usable
+# absolute path. A relative XDG_STATE_HOME is ignored, as the XDG Base
+# Directory spec requires (WR-03): otherwise records would land under
+# whatever cwd the launch ran from and lookups elsewhere would miss them.
 shmulcode_session_dir() {
-	if [[ -n "${XDG_STATE_HOME:-}" ]]; then
+	if [[ "${XDG_STATE_HOME:-}" == /* ]]; then
 		printf '%s\n' "${XDG_STATE_HOME}/shmulcode/sessions"
-	elif [[ -n "${HOME:-}" ]]; then
+	elif [[ "${HOME:-}" == /* ]]; then
 		printf '%s\n' "${HOME}/.local/state/shmulcode/sessions"
 	else
 		return 1
