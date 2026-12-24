@@ -73,6 +73,31 @@
     { name = "argv-49 subcommand rm never scanned"; argv = [ "rm" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "rm" "--model" "glm-5.4" ]; }; }
     { name = "argv-50 subcommand stop never scanned"; argv = [ "stop" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "stop" "--model" "glm-5.4" ]; }; }
     { name = "argv-51 subcommand kill never scanned"; argv = [ "kill" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "kill" "--model" "glm-5.4" ]; }; }
+
+    # SC7 fixtures argv-58..argv-74 encode the STATIC probe table from
+    # 19-RESEARCH.md section (b) (real claude 2.1.347, research run date
+    # 2026-12-24); they are not a live probe. `<flags> mcp --help` printed the
+    # mcp usage (SUB) for boolean and value-taking global options, and the main
+    # help (MAIN) after -p/--print and for optional-value / variadic options
+    # that swallow the next non-dash token. `subcommand` is compared only when
+    # a fixture carries the key ("" = none detected).
+    { name = "argv-58 boolean global option before subcommand"; argv = [ "--verbose" "mcp" "add" "x" "--model" "y" ]; expect = { model = null; provider = null; passthrough = [ "--verbose" "mcp" "add" "x" "--model" "y" ]; subcommand = "mcp"; }; }
+    { name = "argv-59 --model before subcommand routes"; argv = [ "--model" "glm-5.4" "mcp" "list" ]; expect = { model = "glm-5.4"; provider = null; passthrough = [ "mcp" "list" ]; subcommand = "mcp"; }; }
+    { name = "argv-60 --provider before subcommand routes"; argv = [ "--provider" "zai" "mcp" "list" ]; expect = { model = null; provider = "zai"; passthrough = [ "mcp" "list" ]; subcommand = "mcp"; }; }
+    { name = "argv-61 -p disables subcommand detection"; argv = [ "-p" "mcp" "--model" "x" ]; expect = { model = "x"; provider = null; passthrough = [ "-p" "mcp" ]; subcommand = ""; }; }
+    { name = "argv-62 --debug swallows mcp as its value"; argv = [ "--debug" "mcp" "--model" "x" ]; expect = { model = "x"; provider = null; passthrough = [ "--debug" "mcp" ]; subcommand = ""; }; }
+    { name = "argv-63 -r value then subcommand"; argv = [ "-r" "abc" "mcp" "--model" "y" ]; expect = { model = null; provider = null; passthrough = [ "-r" "abc" "mcp" "--model" "y" ]; subcommand = "mcp"; }; }
+    { name = "argv-64 variadic --tools swallows mcp"; argv = [ "--tools" "Bash" "mcp" "--model" "x" ]; expect = { model = "x"; provider = null; passthrough = [ "--tools" "Bash" "mcp" ]; subcommand = ""; }; }
+    { name = "argv-65 --add-dir then --model"; argv = [ "--add-dir" "d" "--model" "x" ]; expect = { model = "x"; provider = null; passthrough = [ "--add-dir" "d" ]; subcommand = ""; }; }
+    { name = "argv-66 --mcp-config swallows mcp"; argv = [ "--mcp-config" "c" "mcp" ]; expect = { model = null; provider = null; passthrough = [ "--mcp-config" "c" "mcp" ]; subcommand = ""; }; }
+    { name = "argv-67 -n value then subcommand"; argv = [ "-n" "name" "mcp" "list" ]; expect = { model = null; provider = null; passthrough = [ "-n" "name" "mcp" "list" ]; subcommand = "mcp"; }; }
+    { name = "argv-68 --settings value then subcommand"; argv = [ "--settings" "f.json" "mcp" ]; expect = { model = null; provider = null; passthrough = [ "--settings" "f.json" "mcp" ]; subcommand = "mcp"; }; }
+    { name = "argv-69 subcommand tail after -- untouched"; argv = [ "--verbose" "mcp" "add" "x" "--" "cmd" "--model" "y" ]; expect = { model = null; provider = null; passthrough = [ "--verbose" "mcp" "add" "x" "--" "cmd" "--model" "y" ]; subcommand = "mcp"; }; }
+    { name = "argv-70 --resume swallows mcp"; argv = [ "--resume" "mcp" ]; expect = { model = null; provider = null; passthrough = [ "--resume" "mcp" ]; subcommand = ""; }; }
+    { name = "argv-71 -r then dash token then subcommand"; argv = [ "-r" "-c" "mcp" ]; expect = { model = null; provider = null; passthrough = [ "-r" "-c" "mcp" ]; subcommand = "mcp"; }; }
+    { name = "argv-72 --model= form before subcommand"; argv = [ "--model=glm-5.4" "--verbose" "mcp" "list" ]; expect = { model = "glm-5.4"; provider = null; passthrough = [ "--verbose" "mcp" "list" ]; subcommand = "mcp"; }; }
+    { name = "argv-73 --effort value then subcommand"; argv = [ "--effort" "high" "mcp" "--model" "y" ]; expect = { model = null; provider = null; passthrough = [ "--effort" "high" "mcp" "--model" "y" ]; subcommand = "mcp"; }; }
+    { name = "argv-74 --permission-mode value then --model"; argv = [ "--permission-mode" "plan" "--model" "glm-5.4" ]; expect = { model = "glm-5.4"; provider = null; passthrough = [ "--permission-mode" "plan" ]; subcommand = ""; }; }
     { name = "argv-52 subcommand ultrareview never scanned"; argv = [ "ultrareview" "--model" "glm-5.4" ]; expect = { model = null; provider = null; passthrough = [ "ultrareview" "--model" "glm-5.4" ]; }; }
   ];
 

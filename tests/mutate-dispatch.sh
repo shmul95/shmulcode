@@ -62,6 +62,7 @@ mutants() {
 run_mutant m1 "resolver literal" '.#checks.x86_64-linux.resolver-core' tests/resolver-cases.nix 's/needs a value/needs a valu3/'
 run_mutant m2 "auto literal" '.#checks.x86_64-linux.auto-choice' tests/auto-cases.nix 's/\[ "bogus" "anthropic" \]/[ "bogus" "anthropiX" ]/'
 run_mutant m3 "predicate regressed to self-comparison" '.#checks.x86_64-linux.resolver-core' tests/message-contains.nix 's/contains\(\$n\)/contains(.)/'
+run_mutant m5 "subcommand detection disabled" '.#checks.x86_64-linux.resolver-core' dispatch/args.sh 's/\[\[ "\$print" -eq 0 \]\]/[[ 1 -eq 0 ]]/'
 }
 
 phase=collect

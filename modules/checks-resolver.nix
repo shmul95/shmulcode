@@ -86,10 +86,12 @@
               --arg m "''${SHMULCODE_ARGS_MODEL}" \
               --arg p "''${SHMULCODE_ARGS_PROVIDER}" \
               --arg msg "''${SHMULCODE_ARGS_ERROR}" \
+              --arg sc "''${SHMULCODE_ARGS_SUBCOMMAND}" \
               --argjson pt "''${pt}" --argjson rc "''${rc}" \
               '{ model: (if $m == "" then null else $m end),
                  provider: (if $p == "" then null else $p end),
                  message: (if $msg == "" then null else $msg end),
+                 subcommand: $sc,
                  passthrough: $pt, code: $rc }')
             want=$(jq -c '.expect' <<<"''${c}")
             jq -en --argjson got "''${got}" --argjson want "''${want}" '${mc.jqDef}
@@ -97,6 +99,7 @@
               and ($want.model // null) == $got.model
               and ($want.provider // null) == $got.provider
               and ($want.passthrough // []) == $got.passthrough
+              and (($want | has("subcommand") | not) or $want.subcommand == $got.subcommand)
               and (($want.error // null) == null
                    or msg_has_all($got.message; $want.error.message_contains))
             ' >/dev/null || fail "argv case ''${name}: got ''${got}"
