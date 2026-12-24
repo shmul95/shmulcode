@@ -90,4 +90,43 @@ Manager build uses the Home Manager-merged provider table.
 
 ## Completions (bash and zsh)
 
-Installed with the `shmulcode` package under `share/`; see the install notes below.
+What is completed, for `claude`:
+
+- `--provider <TAB>` completes the provider ids.
+- `--model <TAB>` completes the native aliases, `auto`, every listed model id
+  (with its `[1m]` form where the provider sets one) and the raw tier ids.
+- After `--provider P` on the same line, `--model` offers only `auto`, the tier
+  slots P defines (`default`, `opus`, `sonnet`, `haiku`; never `subagent`) and
+  P's own ids. For the native provider it offers the aliases and `auto`. An
+  unknown P falls back to the full list.
+- Both the separated form and the `=` form (`--model=gl<TAB>`) work.
+
+The word lists are static. They are rendered at build time from the same data
+as `shmulcode models --json`, and the subcommand list is read from the launcher
+scanner, so completion cannot drift from the listing. No process runs at TAB
+time.
+
+Where the files land, inside the `shmulcode` package (flake build and Home
+Manager alike):
+
+- `share/bash-completion/completions/claude`
+- `share/zsh/site-functions/_claude`
+
+Home Manager links them through `home.packages`. bash-completion finds the bash
+file through the `share/` directory next to a `bin/` directory on `PATH`. zsh
+needs the profile's `share/zsh/site-functions` on `fpath` before `compinit`
+(Home Manager's zsh module does this). On NixOS with per-user profiles, the
+system must link `/share/bash-completion` and `/share/zsh`
+(`environment.pathsToLink`).
+
+Everything that is not a `--model` or `--provider` value falls back to default
+completion, or to a `claude` completion registered earlier in the same bash
+session. That covers a leading subcommand and any position after a bare `--`.
+Claude Code 2.1.347 ships no completion of its own.
+
+Human UAT checklist, in a fresh bash and a fresh zsh:
+
+1. `claude --model <TAB>` lists the aliases, `auto` and the model ids.
+2. `claude --provider <TAB>` lists the provider ids.
+3. `claude --provider zai --model <TAB>` lists only `auto`, zai's slots and
+   zai's ids.
