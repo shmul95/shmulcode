@@ -39,6 +39,7 @@
           hmModule
           {
             programs.shmulcode = {
+              claudeCodePackage = stub;
               common.models.subagent = "common-sub";
               common.settings.outputStyle = "Explanatory";
               providers = {
@@ -80,6 +81,7 @@
           }
           hmModule
           {
+            programs.shmulcode.claudeCodePackage = stub;
             programs.shmulcode.providers = {
               zai = {
                 enable = true;
@@ -103,11 +105,17 @@
           }
         ];
       };
-      pkgNamed2 = n: lib.findFirst (p: (p.name or "") == n) (throw "no package ${n}") home2.config.home.packages;
+      # Phase 20: zcode/deepcode/mimocode in home.packages are now ALIASES onto the
+      # dispatcher; the env/argv assertions run against the ENGINES (claude.engines).
+      idOf = { zcode = "zai"; deepcode = "deepseek"; mimocode = "xiaomi"; };
+      pkgNamed2 = n: home2.config.programs.shmulcode.claude.engines.${idOf.${n}};
       catalogFile = home2.config.programs.shmulcode.catalog;
       providerTableFile = home2.config.programs.shmulcode.providerTable;
 
-      pkgNamed = n: lib.findFirst (p: (p.name or "") == n) (throw "no package ${n}") home.config.home.packages;
+      pkgNamed = n: home.config.programs.shmulcode.claude.engines.${idOf.${n}};
+      aliasPkgs = lib.filter (p: builtins.elem (p.name or "") [ "zcode" "deepcode" "mimocode" ]) home.config.home.packages;
+      allEngines = builtins.attrValues home.config.programs.shmulcode.claude.engines;
+      dispatcherPkg = home.config.programs.shmulcode.claude.package;
       um = home.config.programs.shmulcode.usage;
     in
     {
@@ -148,7 +156,7 @@
           jq -e '.model == "mimo-v2.6-pro"' "$s"
 
           # Public values only in the store: the key never appears in any launcher.
-          if grep -rl 'sk-zzzzzzzz\|rawkey-dddd' ${pkgNamed "zcode"} ${pkgNamed "deepcode"} >/dev/null; then echo "negative assertion failed (leak/unexpected match)"; exit 1; fi
+          if grep -rl 'sk-zzzzzzzz\|rawkey-dddd' ${pkgNamed "zcode"} ${pkgNamed "deepcode"} ${dispatcherPkg} ${lib.concatStringsSep " " (map toString aliasPkgs)} ${lib.concatStringsSep " " (map toString allEngines)} >/dev/null; then echo "negative assertion failed (leak/unexpected match)"; exit 1; fi
 
           # Usage manifest: providers with a usage block and a key path only.
           jq -e '.providers.zai.usage.kind == "glm-quota"
