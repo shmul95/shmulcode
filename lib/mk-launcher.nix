@@ -37,16 +37,21 @@
 # file's sole line: another provider's key is never used (CR-01). The value is
 # always exported as `keyVar` (D-04).
 , keyLookupVar ? null
+# native: the anthropic engine. No env/key stage, no required vars; only the
+# shared hygiene (plus AUTO_MODE_SERVER cleared and not re-exported) runs.
+, native ? false
 }:
 let
   lib = pkgs.lib;
   # keyFile without an envFile: provider values are all declarative.
-  skipEnvFile = keyFile != null && envFile == null;
+  skipEnvFile = native || (keyFile != null && envFile == null);
+  hygiene = import ./hygiene.nix { inherit lib; };
+  effectiveRequired = if native then [ ] else requiredVars;
   # Key-file lookup (CR-01): the primary var, plus an unambiguous fallback var.
   keyPrimaryVar = if keyLookupVar != null then keyLookupVar else keyVar;
   keyFallbackVar = if keyLookupVar != null && keyLookupVar != keyVar then keyVar else null;
   resolver = import ./resolve-env-file.nix { inherit lib; };
-  requiredLabels = resolver.requiredLabels requiredVars;
+  requiredLabels = resolver.requiredLabels effectiveRequired;
   commandExe = lib.getExe claudePackage;          # absolute store path (CORE-02)
 
   extraEnvLines = lib.concatStringsSep "\n"
@@ -69,6 +74,8 @@ let
     baked = if envFile == null then null else envFile;
   };
 in
+assert lib.assertMsg (!native || (envFile == null && keyFile == null))
+  "mkLauncher: native mode takes no envFile/keyFile";
 assert lib.assertMsg (envFile == null || (builtins.isString envFile && envFile != ""))
   "mkLauncher: envFile must be null or a non-empty path string (an empty string would silently fall back to the XDG/HOME path)";
 pkgs.writeShellApplication {
@@ -121,14 +128,13 @@ pkgs.writeShellApplication {
     ''}
 
     # ---- 4. hygiene: drop ambient provider vars (compgen is absent in nixpkgs bash) ----
-    for __v in "''${!ANTHROPIC_@}"; do unset -- "$__v"; done
-    unset __v
+    ${hygiene.text { inherit native; }}
 
     # ---- 5. non-secret defaults BEFORE the file so the file wins ----
     # Wrapped launchers only talk to the provider gateway in the env file, so
     # Claude Code's server-assisted auto mode is not usable; disable it. The
     # env file (or extraEnv) can still override this by exporting it again.
-    export CLAUDE_CODE_AUTO_MODE_SERVER=0
+    ${lib.optionalString (!native) "export CLAUDE_CODE_AUTO_MODE_SERVER=0"}
     ${extraEnvLines}
     ${lib.optionalString gsdGateExempt "export GSD_API_GATE=off"}
 
@@ -245,7 +251,7 @@ pkgs.writeShellApplication {
     ''}
     # ---- 8. validate required variables (names only, never values) ----
     missing=()
-    ${resolver.mkRequiredChecks requiredVars}
+    ${resolver.mkRequiredChecks effectiveRequired}
     if [ ''${#missing[@]} -ne 0 ]; then
       echo "${name}: missing required variables: ''${missing[*]}" >&2
       echo "${name}: define them in ${if skipEnvFile then "the provider config (extraEnv / keyFile)" else "$env_file"}" >&2

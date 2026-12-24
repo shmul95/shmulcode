@@ -64,6 +64,7 @@ run_mutant m2 "auto literal" '.#checks.x86_64-linux.auto-choice' tests/auto-case
 run_mutant m3 "predicate regressed to self-comparison" '.#checks.x86_64-linux.resolver-core' tests/message-contains.nix 's/contains\(\$n\)/contains(.)/'
 run_mutant m5 "subcommand detection disabled" '.#checks.x86_64-linux.resolver-core' dispatch/args.sh 's/\[\[ "\$print" -eq 0 \]\]/[[ 1 -eq 0 ]]/'
 run_mutant m4 "keyFile not expanded" '.#checks.x86_64-linux.launcher-xdg' lib/mk-launcher.nix 's/resolver\.expandXdgRuntime keyFile/keyFile/'
+run_mutant m6 "MANTLE routing var not unset" '.#checks.x86_64-linux.engines-hygiene' lib/hygiene.nix 's/"CLAUDE_CODE_USE_MANTLE"/"CLAUDE_CODE_USE_MANTLX"/'
 }
 
 phase=collect
