@@ -70,11 +70,10 @@ pass "bash --provider"
 
 for p in $(exp_providers); do
   want="$(exp_for "$p" | sorted)"
-  same "bash --provider $p --model" "$(bash_complete claude --provider "$p" --model "")" "$want"
+  got="$(bash_complete claude --provider "$p" --model "")"
+  same "bash --provider $p --model" "$got" "$want"
   same "bash --provider = $p --model" "$(bash_complete claude --provider = "$p" --model "")" "$want"
-  if [[ "$p" != "$(jq -r '.providers[] | select(.native) | .id' "$LISTING")" ]]; then
-    if grep -qx 'subagent' <<<"$want"; then fail "subagent offered for $p"; fi
-  fi
+  if grep -qx 'subagent' <<<"$got"; then fail "subagent offered for $p"; fi
 done
 zai_set="$(bash_complete claude --provider zai --model "")"
 grep -qx 'opus' <<<"$zai_set" || fail "zai restricted set lacks opus"
@@ -170,5 +169,32 @@ same "zsh -p" "$(zsh_complete claude -p "")" "DEFAULT"
 same "zsh subcommand" "$(zsh_complete claude mcp --model "")" "DEFAULT"
 same "zsh bare --" "$(zsh_complete claude -- --model "")" "DEFAULT"
 pass "zsh behavior with stubbed compadd/compset/_default"
+
+# ---- WR-05: "subagent is never offered" against a table where it could be ----
+# Last section: BASHF/ZDIR/LISTING are switched to the override build for good.
+BASHF="$OVR_PKG/share/bash-completion/completions/claude"
+ZDIR="$OVR_PKG/share/zsh/site-functions"
+LISTING="$OVR_LISTING"
+export BASHF ZDIR
+sub_raw="$(jq -r '.providers[] | select(.id == "zai") | .tiers.subagent // ""' "$LISTING")"
+[[ -n "$sub_raw" ]] || fail "override listing must carry a non-null zai subagent tier"
+n_sub=0
+for p in $(exp_providers); do
+  want="$(exp_for "$p" | sorted)"
+  got_b="$(bash_complete claude --provider "$p" --model "")"
+  got_z="$(zsh_complete claude --provider "$p" --model "")"
+  same "override bash --provider $p --model" "$got_b" "$want"
+  same "override zsh --provider $p --model" "$got_z" "$want"
+  if grep -qx 'subagent' <<<"$got_b"; then fail "bash offers the subagent slot for $p"; fi
+  if grep -qx 'subagent' <<<"$got_z"; then fail "zsh offers the subagent slot for $p"; fi
+  raw="$(jq -r --arg p "$p" '.providers[] | select(.id == $p) | .tiers.subagent // ""' "$LISTING")"
+  if [[ -n "$raw" ]]; then
+    n_sub=$((n_sub + 1))
+    # the raw subagent id is still a model id the provider accepts
+    grep -qxF -- "$raw" <<<"$got_b" || fail "bash --provider $p --model lacks the raw subagent id $raw"
+  fi
+done
+[[ "$n_sub" -ge 1 ]] || fail "no provider with a subagent tier was exercised"
+pass "subagent slot never offered, even with a non-null subagent tier ($n_sub provider)"
 
 echo "ok - completions: all checks passed"

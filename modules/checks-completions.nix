@@ -11,6 +11,22 @@
       };
       listing = import ../lib/models-listing.nix { inherit lib; } table;
       listingFile = pkgs.writeText "completions-listing.json" (builtins.toJSON listing);
+
+      # WR-05: every real provider's subagent tier is null, so "subagent is never
+      # offered" cannot fail against the real table. Render completions from an
+      # override table with a non-null zai subagent tier (same spec as
+      # checks.machine-interface's override listing).
+      mi = import ../tests/machine-interface-cases.nix;
+      reg = import ../lib/providers.nix { inherit lib; };
+      overrideReg = reg // {
+        zai = reg.zai // {
+          models = reg.zai.models // { subagent = mi.overrideSpec.zaiSubagent; };
+        };
+      };
+      overrideListing = import ../lib/models-listing.nix { inherit lib; }
+        (import ../lib/provider-table.nix { inherit lib; registry = overrideReg; });
+      overrideListingFile = pkgs.writeText "completions-override-listing.json" (builtins.toJSON overrideListing);
+      overrideCompletions = import ../lib/completions.nix { inherit pkgs; listing = overrideListing; };
     in
     {
       checks.completions = pkgs.runCommand "shmulcode-completions-check"
@@ -19,6 +35,8 @@
           PKG = config.packages.shmulcode;
           LISTING = listingFile;
           ARGS_SH = ../dispatch/args.sh;
+          OVR_PKG = overrideCompletions;
+          OVR_LISTING = overrideListingFile;
         }
         ''
           set -euo pipefail
