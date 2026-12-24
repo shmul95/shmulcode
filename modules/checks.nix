@@ -264,7 +264,10 @@
 
       # ---- Phase 20 D-14: single owner of bin/claude ----
       # Each negative has a positive twin from the same fixture shape (Pitfall 6).
-      hmClaudeOwner = extra: mkHome [ ({ programs.shmulcode.claudeCodePackage = hmStub; } // extra) ];
+      # WR-01: stub and `extra` are SEPARATE module list items so the module
+      # system merges them; a shallow `//` would let extra's `programs` key
+      # replace the whole attrset and silently drop the stub.
+      hmClaudeOwner = extra: mkHome [ { programs.shmulcode.claudeCodePackage = hmStub; } extra ];
       hmCcDefault = hmClaudeOwner { programs.claude-code.enable = true; };
       hmCcNull = hmClaudeOwner { programs.claude-code = { enable = true; package = null; }; };
       hmShimText = { programs.shmulcode.claudeCodePackage = hmStub; home.file.".local/bin/claude".text = "#!/bin/sh\n"; };
@@ -273,7 +276,7 @@
         programs.shmulcode.claudeCodePackage = hmStub;
         home.file.foo = { text = "x"; target = ".local/bin/claude"; };
       }];
-      hmShimClaudeOff = mkHome [ (hmShimText // { programs.shmulcode.claude.enable = false; }) ];
+      hmShimClaudeOff = mkHome [ hmShimText { programs.shmulcode.claude.enable = false; } ];
       hmShimDisabled = mkHome [{
         programs.shmulcode.claudeCodePackage = hmStub;
         home.file.".local/bin/claude" = { enable = false; text = "x"; };
@@ -282,6 +285,8 @@
       # tryEval catches HM's assertion throw; use drvPath to force config + assertions.
       hmTry = x: (builtins.tryEval (builtins.deepSeq x x)).success;
       hmPackageNames = h: map (p: p.name) h.config.home.packages;
+      # WR-01: a D-14 fixture must bind the stub, never the real unfree claude-code.
+      hmStubBound = h: h.config.programs.shmulcode.claudeCodePackage.drvPath == hmStub.drvPath;
 
       hmResults = {
         goodActivates = hmTry hmGood.activationPackage.drvPath;
@@ -330,6 +335,13 @@
         homeFileTargetShimFails = !(hmTry hmShimTarget.activationPackage.drvPath);
         claudeDisabledShimOk = hmTry hmShimClaudeOff.activationPackage.drvPath;
         shimDisabledEntryOk = hmTry hmShimDisabled.activationPackage.drvPath;
+        # WR-01: every D-14 twin binds the stub (otherwise the twins differ in
+        # more than the property under test and could fetch the real binary).
+        # Only the positives can be read: HM checks assertions on any config
+        # access, and the negatives share the same hmClaudeOwner/hmShimText shape.
+        claudeOwnerFixturesStubBound = builtins.all hmStubBound [
+          hmCcNull hmShimClaudeOff hmShimDisabled
+        ];
       };
     in
     {
@@ -928,7 +940,8 @@
               && r.claudeInstalled && r.engineNotInPackages
               && r.claudeCodeOwnerFails && r.claudeCodeNullOk
               && r.homeFileShimFails && r.homeFileTargetShimFails
-              && r.claudeDisabledShimOk && r.shimDisabledEntryOk;
+              && r.claudeDisabledShimOk && r.shimDisabledEntryOk
+              && r.claudeOwnerFixturesStubBound;
           in
           if ok
           then pkgs.writeText "hm-module-results" (builtins.toJSON r)
