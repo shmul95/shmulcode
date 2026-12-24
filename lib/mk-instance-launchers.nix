@@ -31,7 +31,7 @@ let
   mkInstanceLaunchersWith = registry: instances: pkgs: claudePackage:
     lib.mapAttrs (build registry pkgs claudePackage) instances;
 in
-{
+rec {
   # instances: attrset from modules/_instances.nix
   # pkgs:       perSystem package set (supplies writeShellApplication, coreutils)
   # claudePackage: the binary to exec; a stub in checks, pkgs.claude-code otherwise
@@ -59,10 +59,14 @@ in
         lib.nameValuePair d.provider launchers.${n})
       (lib.filterAttrs (_: d: d ? provider) instances);
 
-  mkNativeEngine = pkgs: claudePackage: mkLauncher {
-    inherit pkgs claudePackage;
+  # Native (anthropic) engine. HM passes the shared pack/settings tail through
+  # extraArgs (D-11); the flake keeps it arg-free via the curried form below.
+  mkNativeEngineWith = { pkgs, claudePackage, extraArgs ? [ ] }: mkLauncher {
+    inherit pkgs claudePackage extraArgs;
     name = "shmulcode-anthropic";
     native = true;
     description = "shmulcode-anthropic — native Claude Code with gateway routing env cleared";
   };
+
+  mkNativeEngine = pkgs: claudePackage: mkNativeEngineWith { inherit pkgs claudePackage; };
 }

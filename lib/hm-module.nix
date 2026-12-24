@@ -48,7 +48,7 @@ let
   defaultPackage =
     if flakePkgs == null
     then throw
-      "shmulcode: no flake-pinned claude-code for system \"${system}\"; supported: ${lib.concatStringsSep ", " supportedSystems}. Override programs.shmulcode.providers.<id>.package with a claude-code derivation for this system."
+      "shmulcode: no flake-pinned claude-code for system \"${system}\"; supported: ${lib.concatStringsSep ", " supportedSystems}. Override programs.shmulcode.claudeCodePackage with a claude-code derivation for this system."
     else flakePkgs.claude-code;
 
   # Input-validation gates. Every value below is interpolated into generated
@@ -202,6 +202,36 @@ let
   };
   providerTableFile = pkgs.writeText "shmulcode-provider-table.json" (builtins.toJSON providerTableData);
 
+  # ---- shared launcher tail (D-11/D-12) ----
+  # REA pack contract: pass its MCP config via --mcp-config WITHOUT
+  # --strict-mcp-config. `options.programs ? rea` guards the checks factory
+  # (packModules = [ ]) where programs.rea does not exist. shmulsidian follows
+  # rea, same contract.
+  packArgs =
+    lib.optionals (cfg.rea.mcpConfig && (options.programs ? rea) && config.programs.rea.enable)
+      [ "--mcp-config" "${config.programs.rea.mcpConfigFile}" ]
+    ++ lib.optionals (cfg.shmulsidian.mcpConfig && (options.programs ? shmulsidian) && config.programs.shmulsidian.enable && config.programs.shmulsidian.mcpConfigFile != null)
+      [ "--mcp-config" "${config.programs.shmulsidian.mcpConfigFile}" ];
+  engineArgs = id: i: i.extraArgs ++ settingsArgs id i ++ packArgs;
+  blankInstance = { extraArgs = [ ]; settings = { }; models = lib.genAttrs modelSlots (_: null); };
+
+  # D-24: the native engine only carries a `model` when the user pinned one for
+  # anthropic itself; common.models.default must never leak onto --provider anthropic.
+  nativeInstance = cfg.providers.anthropic or blankInstance;
+  nativeExplicitModel = nativeInstance.models.default;
+  nativeSettings = lib.foldl' lib.recursiveUpdate { } [
+    cfg.common.settings
+    (registry.anthropic.settings or { })
+    nativeInstance.settings
+    (lib.optionalAttrs (nativeExplicitModel != null) { model = nativeExplicitModel; })
+  ];
+  nativeSettingsArgs = lib.optionals (nativeSettings != { }) [
+    "--settings"
+    "${pkgs.writeText "shmulcode-anthropic-settings.json" (builtins.toJSON nativeSettings)}"
+  ];
+  il = import ./mk-instance-launchers.nix { inherit lib mkLauncher; };
+  engineEnv = import ./engine-env.nix { inherit lib; };
+
   launchers = lib.mapAttrs
     (instanceName: i:
       mkLauncher {
@@ -217,21 +247,50 @@ let
         # explicit extraEnv wins over registry-derived values
         extraEnv = providerEnv instanceName i // i.extraEnv;
         gsdGateExempt = i.gsdGateExempt;
-        # REA pack contract: pass its MCP config via --mcp-config WITHOUT
-        # --strict-mcp-config. `config.programs ? rea` guards the checks factory
-        # (packModules = [ ]) where programs.rea does not exist.
-        extraArgs = i.extraArgs
-          ++ settingsArgs instanceName i
-          ++ lib.optionals (cfg.rea.mcpConfig && (options.programs ? rea) && config.programs.rea.enable)
-            [ "--mcp-config" "${config.programs.rea.mcpConfigFile}" ]
-          # shmulsidian pack: same contract, appended after rea so a host that
-          # passed the flag by hand in extraArgs gets an identical launcher.
-          ++ lib.optionals (cfg.shmulsidian.mcpConfig && (options.programs ? shmulsidian) && config.programs.shmulsidian.enable && config.programs.shmulsidian.mcpConfigFile != null)
-            [ "--mcp-config" "${config.programs.shmulsidian.mcpConfigFile}" ];
+        extraArgs = engineArgs instanceName i;
         claudePackage = i.package;
         description = "${i.command} — Claude Code via an env file (shmulcode)";
       })
     enabled;
+
+  # ---- engines, dispatcher, aliases (Phase 20: the module owns `claude`) ----
+  nonNativeRegistry = lib.filterAttrs (_: p: p.native == null) registry;
+  # Keyed by registry id (never i.command / ad-hoc id): mk-dispatcher asserts the
+  # key set equals the non-native table ids. Non-enabled providers get a
+  # runtime-XDG engine from public registry data only (no envFile/keyFile).
+  registryEngines = lib.mapAttrs
+    (id: p:
+      if enabled ? ${id} then launchers.${id}
+      else mkLauncher {
+        inherit pkgs;
+        name = p.command;
+        extraEnv = engineEnv.ofRegistryEntry p;
+        extraArgs = engineArgs id blankInstance;
+        claudePackage = cfg.claudeCodePackage;
+        description = "${p.command} — engine for ${id} (shmulcode)";
+      })
+    nonNativeRegistry;
+  nativeEngine = il.mkNativeEngineWith {
+    inherit pkgs;
+    claudePackage = cfg.claudeCodePackage;
+    extraArgs = nativeInstance.extraArgs ++ nativeSettingsArgs ++ packArgs;
+  };
+  dispatcher = import ./mk-dispatcher.nix {
+    inherit pkgs nativeEngine;
+    providerTable = providerTableData;
+    engines = registryEngines;
+    credentials = adminCredentials;
+    claudePackage = cfg.claudeCodePackage;
+  };
+  aliases = lib.mapAttrs'
+    (id: i: lib.nameValuePair i.command (import ./mk-alias.nix {
+      inherit pkgs dispatcher;
+      name = i.command;
+      provider = id;
+      description = "${i.command} — claude --provider ${id}";
+    }))
+    (lib.filterAttrs (id: _: registry ? ${id}) enabled);
+  adHoc = lib.filterAttrs (id: _: !(registry ? ${id})) launchers;
 in
 {
   imports = packModules ++ [ ./hm-packs.nix ];
@@ -244,6 +303,41 @@ in
         Master switch for the shmulcode Home Manager module. It is inert until
         at least one `programs.shmulcode.providers.<id>.enable` is true.
       '';
+    };
+
+    claudeCodePackage = lib.mkOption {
+      type = lib.types.package;
+      default = defaultPackage;
+      defaultText = lib.literalExpression "flake-pinned claude-code";
+      description = ''
+        The real Claude Code binary used by the dispatcher's passthrough, the
+        native engine and as the default of `providers.<id>.package`. Defaults
+        to the flake-pinned claude-code; never to `programs.claude-code.package`.
+        This is also the seam for injecting a stub in checks.
+      '';
+    };
+
+    claude = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Install the `claude` dispatcher (the single owner of bin/claude).
+          Effective only under the master `enable`. Aliases for enabled
+          registry providers are installed either way.
+        '';
+      };
+      package = lib.mkOption {
+        type = lib.types.package;
+        readOnly = true;
+        description = "The `claude` dispatcher built from the merged provider table and engines.";
+      };
+      engines = lib.mkOption {
+        type = lib.types.attrsOf lib.types.package;
+        readOnly = true;
+        internal = true;
+        description = "Provider engines keyed by registry id, including the native `anthropic` engine. Internal; never installed.";
+      };
     };
 
     installAdminCommand = lib.mkOption {
@@ -456,7 +550,7 @@ in
 
           package = lib.mkOption {
             type = lib.types.package;
-            default = defaultPackage;
+            default = cfg.claudeCodePackage;
             description = ''
               The claude-code derivation to exec. Defaults to the
               flake-pinned claude-code for this system; override on an
@@ -482,7 +576,14 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
+  config = lib.mkMerge [
+    {
+      # D-23: defined outside mkIf so hosts reading these keep evaluating when
+      # shmulcode is off. Values are lazy.
+      programs.shmulcode.claude.package = dispatcher;
+      programs.shmulcode.claude.engines = registryEngines // { anthropic = nativeEngine; };
+    }
+    (lib.mkIf cfg.enable {
     programs.shmulcode.catalog = catalogFile;
     programs.shmulcode.providerTable = providerTableFile;
 
@@ -492,11 +593,25 @@ in
       statusline = usagePkgs.statusline;
     };
 
-    home.packages = builtins.attrValues launchers
+    home.packages = builtins.attrValues adHoc
+      ++ builtins.attrValues aliases
+      ++ lib.optional cfg.claude.enable dispatcher
       ++ lib.optional cfg.installAdminCommand adminPackage
       ++ lib.optionals cfg.usage.enable [ usagePkgs.refresh usagePkgs.statusline ];
 
     assertions = [
+      {
+        # D-14: one owner of bin/claude. programs.claude-code with a non-null
+        # package also installs it.
+        assertion = !(cfg.claude.enable && options.programs ? claude-code
+          && config.programs.claude-code.enable && config.programs.claude-code.package != null);
+        message = "programs.shmulcode: programs.claude-code also installs bin/claude; set programs.claude-code.package = null (keeps its settings/MCP management, no binary) or programs.shmulcode.claude.enable = false";
+      }
+      {
+        assertion = !(cfg.claude.enable
+          && builtins.any (e: e.enable && e.target == ".local/bin/claude") (builtins.attrValues config.home.file));
+        message = "programs.shmulcode: home.file targets .local/bin/claude (a hand-written claude shim); remove it or set programs.shmulcode.claude.enable = false";
+      }
       {
         # WR-02: check for a store path ANYWHERE in the string, not just as a
         # prefix (`//nix/store/...` and mid-string paths previously slipped by).
@@ -639,5 +754,6 @@ in
         message = "programs.shmulcode.auto.chain names provider(s) that are not enabled: \"${lib.concatStringsSep ", " (builtins.filter (id: nativeOf id == null && !(enabled ? ${id})) cfg.auto.chain)}\"; enable them under programs.shmulcode.providers.<id>.enable or remove them from the chain";
       }
     ];
-  };
+    })
+  ];
 }
