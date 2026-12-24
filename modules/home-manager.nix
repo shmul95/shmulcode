@@ -22,6 +22,8 @@ let
       inputs.gsd.homeManagerModules.default
       inputs.rea.homeManagerModules.default
       inputs.shmulsidian-pack.homeManagerModules.default
+      # programs.shmulcode.claudium (binary + skill + CLAUDE.md fragment).
+      (import ../lib/hm-claudium.nix { claudium = inputs.claudium; })
     ];
   };
 in

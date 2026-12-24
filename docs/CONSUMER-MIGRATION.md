@@ -164,3 +164,14 @@ home-manager switch --impure
 ```
 
 The flake input causes no changes on `main`; nothing was activated.
+
+## claudium (optional)
+
+`programs.shmulcode.claudium.enable = true` (default `false`) installs the
+`claudium` binary and links `~/.claude/skills/claudium` (one directory link; the
+rest of `~/.claude` is untouched). The one-line CLAUDE.md pointer is exposed as
+the read-only `programs.shmulcode.claudium.claudeMdFragment`; the **host**
+composes it into the global `~/.claude/CLAUDE.md`. shmulcode never writes that
+file and never uses `--append-system-prompt`, so `claude` passthrough stays
+byte-exact (checks.claudium-integration proves launchers/dispatcher are
+unchanged by the option).

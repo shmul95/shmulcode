@@ -1,5 +1,25 @@
 {
   "nodes": {
+    "claudium": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798119673,
+        "narHash": "sha256-FE4Q+XY+tTnak80F89tRKQG7fmszO6GV5h+/HuVmV8c=",
+        "owner": "shmul95",
+        "repo": "claudium",
+        "rev": "b648233e90504520b766b48319ab33c3ab810420",
+        "type": "github"
+      },
+      "original": {
+        "owner": "shmul95",
+        "repo": "claudium",
+        "type": "github"
+      }
+    },
     "flake-parts": {
       "inputs": {
         "nixpkgs-lib": "nixpkgs-lib"
@@ -170,6 +190,7 @@
     },
     "root": {
       "inputs": {
+        "claudium": "claudium",
         "flake-parts": "flake-parts",
         "gsd": "gsd",
         "home-manager": "home-manager",
