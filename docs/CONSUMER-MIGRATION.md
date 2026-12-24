@@ -119,7 +119,22 @@ is passed through to the real binary unchanged.
     `programs.claude-code.package = null` (keeps its settings/MCP management,
     no binary) or `programs.shmulcode.claude.enable = false`.
   - `home.file` targets `.local/bin/claude` (a hand-written shim): remove the
-    shim or set `programs.shmulcode.claude.enable = false`.
+    shim or set `programs.shmulcode.claude.enable = false`. The target is
+    normalised first (`./.local/bin/claude` and `.local//bin/claude` match).
+    A whole-directory `.local/bin` entry also fails when it can carry
+    `claude`: `recursive = true` with a derivation source (its contents
+    cannot be read at evaluation time without import-from-derivation), or a
+    local-path source directory that contains a `claude` file.
+- What the assertions cannot see (check these by hand):
+  - a non-recursive `home.file.".local/bin"` whose `source` is a derivation
+    (a directory symlink; its contents are not readable at evaluation time);
+  - a `claude` shim in any other `home.sessionPath` directory (for example
+    `~/bin/claude`) or written outside Home Manager;
+  - a `home.packages` entry that ships `bin/claude` (for example
+    `pkgs.claude-code`). This one fails loudly at build time as a `buildEnv`
+    collision on `bin/claude`; the fix is to remove that package (the
+    dispatcher already passes everything else through to the real binary) or
+    to set `programs.shmulcode.claude.enable = false`.
 - A provider that is not `enable`d is still routable by `claude --provider <id>`
   through `${XDG_CONFIG_HOME:-$HOME/.config}/<command>/env`, but `--model auto`
   skips it.

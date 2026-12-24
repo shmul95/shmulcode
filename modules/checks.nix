@@ -281,6 +281,21 @@
         programs.shmulcode.claudeCodePackage = hmStub;
         home.file.".local/bin/claude" = { enable = false; text = "x"; };
       }];
+      # WR-03: other shapes of a second bin/claude claimant.
+      hmShimWith = file: mkHome [{
+        programs.shmulcode.claudeCodePackage = hmStub;
+        home.file.foo = file;
+      }];
+      # "./" prefix: HM's file-type only strips "$HOME/", so it reaches the assertion verbatim.
+      hmShimDotTarget = hmShimWith { text = "x"; target = "./.local/bin/claude"; };
+      # recursive .local/bin from a derivation: contents undecidable without IFD -> rejected.
+      hmShimRecursiveDrv = hmShimWith {
+        source = pkgs.runCommand "fake-local-bin" { } "mkdir -p $out; touch $out/claude";
+        target = ".local/bin";
+        recursive = true;
+      };
+      # positive twin: recursive .local/bin from a local path (inspectable, no `claude` inside).
+      hmShimRecursiveNoClaude = hmShimWith { source = ../dispatch; target = ".local/bin"; recursive = true; };
 
       # WR-02: claude.package is defined outside `mkIf cfg.enable` (D-23), so a
       # host with the master switch off can still read it (hosts' Vigil units).
@@ -356,6 +371,9 @@
         claudeOwnerFixturesStubBound = builtins.all hmStubBound [
           hmCcNull hmShimClaudeOff hmShimDisabled
         ];
+        homeFileDotTargetShimFails = !(hmTry hmShimDotTarget.activationPackage.drvPath);
+        homeFileRecursiveBinFails = !(hmTry hmShimRecursiveDrv.activationPackage.drvPath);
+        homeFileRecursiveNoClaudeOk = hmTry hmShimRecursiveNoClaude.activationPackage.drvPath;
         # WR-02: master switch off; reading claude.package still validates.
         masterOffInvalidPackageFails = !(hmTry hmMasterOffBad.config.programs.shmulcode.claude.package.drvPath);
         masterOffInvalidEnginesFail = !(hmTry hmMasterOffBad.config.programs.shmulcode.claude.engines.zai.drvPath);
@@ -963,7 +981,9 @@
               && r.claudeDisabledShimOk && r.shimDisabledEntryOk
               && r.claudeOwnerFixturesStubBound
               && r.masterOffInvalidPackageFails && r.masterOffInvalidEnginesFail
-              && r.masterOffValidPackageOk && r.masterOffActivates;
+              && r.masterOffValidPackageOk && r.masterOffActivates
+              && r.homeFileDotTargetShimFails && r.homeFileRecursiveBinFails
+              && r.homeFileRecursiveNoClaudeOk;
           in
           if ok
           then pkgs.writeText "hm-module-results" (builtins.toJSON r)
