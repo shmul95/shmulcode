@@ -8,14 +8,21 @@ parameterized wrapper; adding a provider is a data entry, not a copy-paste.
 
 ```
 nix run github:shmul95/shmulcode#mimocode -- --version
+nix run github:shmul95/shmulcode#claude -- --provider zai
 ```
+
+`claude` is a dispatcher: with no shmulcode flag it is the real Claude Code
+untouched; `--provider` / `--model` route to a provider and guard resumes across
+providers. See [docs/DISPATCHER.md](docs/DISPATCHER.md). The root
+`nix run github:shmul95/shmulcode` (no attribute) is unchanged.
 
 ## What you get
 
 | Output | Purpose |
 |--------|---------|
-| `packages.<name>` / `apps.<name>` | one launcher per provider (`mimocode`, `deepcode`, `grokcode`) |
-| `packages.default` | `symlinkJoin` of the three launchers **plus** the `shmulcode` admin command — no bare `claude` |
+| `packages.claude` / `apps.claude` | the dispatcher: passthrough by default, `--provider`/`--model` route ([docs/DISPATCHER.md](docs/DISPATCHER.md)) |
+| `packages.<name>` / `apps.<name>` | `zcode`, `deepcode`, `mimocode` (aliases for `claude --provider ...`) and the standalone `grokcode` |
+| `packages.default` | `symlinkJoin` of `claude`, the aliases, `grokcode` **plus** the `shmulcode` admin command; never `claude-code` itself |
 | `homeManagerModules.default` | `programs.shmulcode.*` options (also alias'd as `homeModules.default`) |
 
 The `claude` binary is supplied by the flake (from its pinned nixpkgs), never
@@ -37,7 +44,7 @@ Install everything at once:
 
 ```bash
 nix profile install github:shmul95/shmulcode
-# → mimocode, deepcode, grokcode, shmulcode on PATH
+# → claude, zcode, deepcode, mimocode, grokcode, shmulcode on PATH
 ```
 
 ## Env file format
@@ -89,7 +96,7 @@ Diagnostics never print values — only variable *names* and which ones are set.
 { inputs, config, ... }: {
   imports = [ inputs.shmulcode.homeManagerModules.default ];
 
-  programs.shmulcode.instances.mimocode = {
+  programs.shmulcode.providers.xiaomi = {
     enable = true;
     envFile = config.age.secrets."mimocode-env".path;   # any path string
   };
@@ -100,11 +107,19 @@ Diagnostics never print values — only variable *names* and which ones are set.
   the world-readable store. A `/nix/store/...` value is rejected by assertion.
 - Any secret mechanism works: agenix, sops-nix, or a plain `/run/...` file. The
   module never reads the file; it bakes the path only.
-- Other options per instance: `command` (rename the binary), `extraEnv`
+- Other options per provider: `command` (rename the binary), `extraEnv`
   (non-secret defaults — credential-looking keys are rejected), `extraArgs`,
   `requiredVars`, `package`, `gsdGateExempt` (exports `GSD_API_GATE=off` so the
   host's GSD API token gate does not prompt per subagent).
 - `envFile = null` keeps runtime resolution (`SHMULCODE_ENV_FILE` → XDG/HOME).
+- Enabling the module installs `claude` (the dispatcher) and the provider
+  aliases (`zcode` equals `claude --provider zai`). It asserts that
+  `programs.claude-code.package = null` and that no `.local/bin/claude` shim
+  exists; see `docs/CONSUMER-MIGRATION.md`.
+- Without Home Manager, `nix run github:shmul95/shmulcode#claude -- --provider zai`
+  works too: the env file is `${XDG_CONFIG_HOME:-$HOME/.config}/<command>/env`
+  (for zai, `zcode/env`), or `SHMULCODE_ENV_FILE` together with an explicit
+  `--provider` (without it a routed launch is refused with exit 64).
 
 ## Providers, key files and the model selector
 
@@ -116,9 +131,9 @@ host only supplies the secret path:
 
 ```nix
 programs.shmulcode = {
-  instances.zcode.enable = true;
-  instances.zcode.keyFile = config.age.secrets."zcode-key".path;   # only the key
-  instances.deepcode = { enable = true; keyFile = config.age.secrets."deepcode-key".path; };
+  providers.zai.enable = true;
+  providers.zai.keyFile = config.age.secrets."zcode-key".path;   # only the key
+  providers.deepseek = { enable = true; keyFile = config.age.secrets."deepcode-key".path; };
 
   # Shared selector/settings for every launcher (Claude Code settings.json keys):
   common.models.subagent = "haiku";
@@ -134,10 +149,10 @@ programs.shmulcode = {
   `envFile` there is no env-file stage: everything else is declarative.
   `envFile` still works and, if set, wins (migration path).
 - **Model selector**, per slot (`default`, `opus`, `sonnet`, `haiku`, `subagent`):
-  instance > provider > `common.models`. `default` becomes settings.json
+  provider override > registry default > `common.models`. `default` becomes settings.json
   `model`; the aliases become `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL`;
   `subagent` becomes `CLAUDE_CODE_SUBAGENT_MODEL`.
-- **settings.json**: `common.settings` < provider < `instances.<n>.settings`,
+- **settings.json**: `common.settings` < provider < `providers.<id>.settings`,
   merged and passed with `--settings`. It lands in the world-readable store, so
   `settings.env` may not carry credentials (asserted).
 
@@ -182,7 +197,7 @@ or configures it; the GSD pack asserts clearly when it is missing.
 
 - Semantics: the values are set with `lib.mkDefault`, so a host can force
   `programs.gsd.enable` / `programs.rea.enable` directly. They are gated by the
-  master `programs.shmulcode.enable` and independent of `instances` (either can
+  master `programs.shmulcode.enable` and independent of `providers` (either can
   be on without the other).
 - `--mcp-config` plumbing: when `rea.enable` and `rea.mcpConfig` are both true,
   `programs.rea.mcpConfigFile` is appended to each launcher's `extraArgs`.
@@ -196,7 +211,7 @@ or configures it; the GSD pack asserts clearly when it is missing.
   import-tree flakes). spine follows these inputs in turn, so `nix flake update gsd` there
   updates both lock levels.
 - Tests: `checks.<system>.pack-composition` (pure evaluation: defaults, on/off
-  flip, independence from instances, plumbing, missing-composer assertion) and
+  flip, independence from providers, plumbing, missing-composer assertion) and
   `tests/pack-probe.sh [on|off]`, a real `claude` session in a temp HOME built
   from the composed home (`packages.<system>.pack-probe-home-{on,off}`). It checks
   the GSD skills, the connected `rea` server with its `mcp__rea__*` tools and the
@@ -239,6 +254,16 @@ shmulcode's `nixpkgs`; its module is imported through `packModules`):
 `allowUnfreePredicate` matching only `claude-code`, so consumers do not have to
 set `allowUnfree = true` anywhere.
 
+## Machine interface
+
+```bash
+shmulcode models --json                       # providers, tiers, model ids (one JSON line)
+shmulcode resolve --model <id> --json         # the launch decision, never execs
+```
+
+Records are versioned (`"v": 1`). `resolve` exits 0, or the frozen codes 64, 65, 66 and 78.
+See [docs/MACHINE-INTERFACE.md](docs/MACHINE-INTERFACE.md).
+
 ## Diagnostics
 
 ```bash
@@ -268,3 +293,5 @@ SHMULCODE_DEBUG=1 mimocode  # print the resolution trace before launching
 
 v1 was a config framework (agents, skills, qrouter). It is preserved on branch
 `v1` and tag `v1.0.0`. See [docs/MIGRATION.md](docs/MIGRATION.md).
+
+See [docs/MIGRATION.md](docs/MIGRATION.md) for the `instances` -> `providers.<id>` id mapping (mimocode -> xiaomi, deepcode -> deepseek, zcode -> zai).

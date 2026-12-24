@@ -1,5 +1,10 @@
 # mkLauncher: the single parameterized launcher builder.
 #
+# Frozen exit-code table (D-20, see docs/EXIT-CODES.md):
+#   0  passthrough (claude's own code via exec)   64 usage (admin, resolver)
+#   65 unknown model, 66 ambiguous model (resolver, Phase 16 — live)
+#   73 init cannot create (admin command)         78 config/credentials
+#
 # Shape of `requiredVars` (CORE-01 / ENV-05):
 #   - A plain string means "this variable must be non-empty".
 #   - A list of strings means "at least one of these must be non-empty".
@@ -26,19 +31,40 @@
 # non-secret value comes from extraEnv / settings, the secret from keyFile.
 , keyFile ? null
 , keyVar ? "ANTHROPIC_API_KEY"
+# keyLookupVar: when non-null, a `keyLookupVar=` line is looked up FIRST (a key
+# file shared by several providers). Without it, `keyVar=` is accepted only when
+# it is the file's sole credential assignment, and a raw key only when it is the
+# file's sole line: another provider's key is never used (CR-01). The value is
+# always exported as `keyVar` (D-04).
+, keyLookupVar ? null
+# native: the anthropic engine. No env/key stage, no required vars; only the
+# shared hygiene (plus AUTO_MODE_SERVER cleared and not re-exported) runs.
+, native ? false
 }:
 let
   lib = pkgs.lib;
   # keyFile without an envFile: provider values are all declarative.
-  skipEnvFile = keyFile != null && envFile == null;
+  skipEnvFile = native || (keyFile != null && envFile == null);
+  hygiene = import ./hygiene.nix { inherit lib; };
+  effectiveRequired = if native then [ ] else requiredVars;
+  # Key-file lookup (CR-01): the primary var, plus an unambiguous fallback var.
+  keyPrimaryVar = if keyLookupVar != null then keyLookupVar else keyVar;
+  keyFallbackVar = if keyLookupVar != null && keyLookupVar != keyVar then keyVar else null;
   resolver = import ./resolve-env-file.nix { inherit lib; };
-  requiredLabels = resolver.requiredLabels requiredVars;
+  requiredLabels = resolver.requiredLabels effectiveRequired;
   commandExe = lib.getExe claudePackage;          # absolute store path (CORE-02)
 
   extraEnvLines = lib.concatStringsSep "\n"
     (lib.mapAttrsToList
       (k: v: "export ${lib.escapeShellArg k}=${lib.escapeShellArg v}")
       extraEnv);
+
+  # D-09/D-32: an unset or empty XDG_RUNTIME_DIR must not collapse baked
+  # runtime paths; fall back to /run/user/<uid>. Not exported.
+  needXrd = resolver.usesXdgRuntime envFile || resolver.usesXdgRuntime keyFile;
+  xrdSetup = lib.optionalString needXrd ''
+    __xrd="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+  '';
 
   resolution = resolver.mkResolution {
     # Bare tokens: the template supplies the surrounding double quotes.
@@ -48,6 +74,8 @@ let
     baked = if envFile == null then null else envFile;
   };
 in
+assert lib.assertMsg (!native || (envFile == null && keyFile == null))
+  "mkLauncher: native mode takes no envFile/keyFile";
 assert lib.assertMsg (envFile == null || (builtins.isString envFile && envFile != ""))
   "mkLauncher: envFile must be null or a non-empty path string (an empty string would silently fall back to the XDG/HOME path)";
 pkgs.writeShellApplication {
@@ -64,6 +92,7 @@ pkgs.writeShellApplication {
     set +x
     set +v
 
+    ${xrdSetup}
     ${lib.optionalString (!skipEnvFile) ''
     # ---- 1. resolve (override > baked > XDG/HOME) ----
     ${resolution}
@@ -99,14 +128,13 @@ pkgs.writeShellApplication {
     ''}
 
     # ---- 4. hygiene: drop ambient provider vars (compgen is absent in nixpkgs bash) ----
-    for __v in "''${!ANTHROPIC_@}"; do unset -- "$__v"; done
-    unset __v
+    ${hygiene.text { inherit native; }}
 
     # ---- 5. non-secret defaults BEFORE the file so the file wins ----
     # Wrapped launchers only talk to the provider gateway in the env file, so
     # Claude Code's server-assisted auto mode is not usable; disable it. The
     # env file (or extraEnv) can still override this by exporting it again.
-    export CLAUDE_CODE_AUTO_MODE_SERVER=0
+    ${lib.optionalString (!native) "export CLAUDE_CODE_AUTO_MODE_SERVER=0"}
     ${extraEnvLines}
     ${lib.optionalString gsdGateExempt "export GSD_API_GATE=off"}
 
@@ -160,7 +188,7 @@ pkgs.writeShellApplication {
     # Never traced, never echoed. Accepts a raw key or a `[export ]VAR=key`
     # line (optionally quoted) so an old env file keeps working as a key file.
     set +u
-    key_file="${keyFile}"
+    key_file="${resolver.expandXdgRuntime keyFile}"
     set -u
     if [ ! -r "$key_file" ]; then
       echo "${name}: key file not found or not readable: $key_file" >&2
@@ -171,33 +199,59 @@ pkgs.writeShellApplication {
       echo "${name}: warning: $key_file is group/world-accessible (mode $__kmode); chmod 600" >&2
     fi
     __kline=""
+    __kauth=""
     __kfirst=""
+    __khit=0
+    __khit2=0
+    __klines=0
+    __kcreds=0
     while IFS= read -r __kl || [ -n "$__kl" ]; do
       case "$__kl" in "#"*) continue ;; esac
       [ -n "''${__kl//[[:space:]]/}" ] || continue
+      __klines=$((__klines + 1))
       [ -n "$__kfirst" ] || __kfirst="$__kl"
       __kt="''${__kl#export }"
-      case "$__kt" in
-        "${keyVar}="*) __kline="''${__kt#${keyVar}=}"; break ;;
-      esac
+      if [[ "$__kt" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
+        __kn="''${__kt%%=*}"
+        case "$__kn" in *_KEY|*_TOKEN|*_SECRET) __kcreds=$((__kcreds + 1)) ;; esac
+        if [ "$__kn" = "${keyPrimaryVar}" ]; then
+          __kline="''${__kt#*=}"; __khit=1; break
+        fi
+        ${lib.optionalString (keyFallbackVar != null) ''
+        if [ "$__kn" = "${keyFallbackVar}" ] && [ "$__khit2" -eq 0 ]; then
+          __kauth="''${__kt#*=}"; __khit2=1
+        fi
+        ''}
+      fi
     done < "$key_file"
-    # No VAR= line: the first non-comment line is the raw key.
-    [ -n "$__kline" ] || __kline="$__kfirst"
+    # CR-01: never take another provider's key from a shared file. Fall back
+    # only when unambiguous: the fallback var as the file's sole credential
+    # assignment, or a raw key as the file's sole non-comment line.
+    if [ "$__khit" -eq 0 ]; then
+      if [ "$__khit2" -eq 1 ] && [ "$__kcreds" -eq 1 ]; then
+        __kline="$__kauth"
+      elif [ "$__klines" -eq 1 ] && ! [[ "''${__kfirst#export }" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
+        __kline="$__kfirst"
+      else
+        echo "${name}: ${keyPrimaryVar} not found in $key_file (shared key files need a ${keyPrimaryVar}= line)" >&2
+        exit 78
+      fi
+    fi
     __kline="''${__kline%\"}"; __kline="''${__kline#\"}"
     __kline="''${__kline%\'}"; __kline="''${__kline#\'}"
     if [ -z "$__kline" ]; then
-      echo "${name}: key file is empty: $key_file" >&2
+      echo "${name}: key file has an empty key: $key_file" >&2
       exit 78
     fi
     export ${keyVar}="$__kline"
-    unset __kl __kline __kfirst __kt __kmode
+    unset __kl __kline __kfirst __kt __kn __kmode __kauth __khit __khit2 __klines __kcreds
     if [ -n "''${SHMULCODE_DEBUG:-}" ]; then
       echo "${name}: debug: key loaded from $key_file into ${keyVar}" >&2
     fi
     ''}
     # ---- 8. validate required variables (names only, never values) ----
     missing=()
-    ${resolver.mkRequiredChecks requiredVars}
+    ${resolver.mkRequiredChecks effectiveRequired}
     if [ ''${#missing[@]} -ne 0 ]; then
       echo "${name}: missing required variables: ''${missing[*]}" >&2
       echo "${name}: define them in ${if skipEnvFile then "the provider config (extraEnv / keyFile)" else "$env_file"}" >&2

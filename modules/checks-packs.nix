@@ -31,7 +31,7 @@
       };
 
       probeInst = {
-        programs.shmulcode.instances.probe = {
+        programs.shmulcode.providers.probe = {
           enable = true;
           envFile = "/run/agenix/probe-env";
           package = stubClaude;
@@ -115,7 +115,7 @@
       smNoMcp = mkHome [ smOn { programs.shmulcode.shmulsidian.mcpConfig = false; } probeInst ];
       smForced = mkHome [ smOn { programs.shmulsidian.enable = lib.mkForce false; } probeInst ];
       smMasterOff = mkHome [ smOn { programs.shmulcode.enable = false; } probeInst ];
-      smOrder = mkHome [ smOn { programs.shmulcode.instances.probe.extraArgs = [ "--x" ]; } probeInst ];
+      smOrder = mkHome [ smOn { programs.shmulcode.providers.probe.extraArgs = [ "--x" ]; } probeInst ];
       smBoth = mkHome [ smOn { programs.shmulcode.rea.enable = true; } probeInst ];
       smNoPackMcp = mkHome [ smOn { programs.shmulsidian.mcpPackage = lib.mkForce null; } probeInst ];
       # standalone factory: the checks.nix shape, packModules = [ ]
@@ -132,6 +132,22 @@
       smPath = c: builtins.unsafeDiscardStringContext (toString c.config.programs.shmulsidian.mcpConfigFile);
       reaPath = c: builtins.unsafeDiscardStringContext (toString c.config.programs.rea.mcpConfigFile);
       smFlagWithPath = c: let t = launcherText c; in lib.hasInfix "--mcp-config" t && lib.hasInfix (smPath c) t;
+
+      # ---- shared engine tail (T9, HOST-04, D-11/D-12/D-24) -------------------
+      enginesOf = c: c.config.programs.shmulcode.claude.engines;
+      engineTexts = c: lib.mapAttrs (_: drvText) (enginesOf c);
+      bothEngines = enginesOf smBoth;
+      orderedOk = c: t:
+        let parts = lib.splitString "--mcp-config" t;
+        in builtins.length parts == 3
+          && lib.hasInfix (reaPath c) (builtins.elemAt parts 1)
+          && lib.hasInfix (smPath c) (builtins.elemAt parts 2);
+      reaNoMcpSm = mkHome [ smOn { programs.shmulcode.rea.enable = true; programs.shmulcode.rea.mcpConfig = false; } probeInst ];
+      nativeCommon = { programs.shmulcode.common.settings.outputStyle = "X"; };
+      nativeWithCommonModel = mkHome [ nativeCommon { programs.shmulcode.common.models.default = "common-model"; } ];
+      nativeWithoutModel = mkHome [ nativeCommon ];
+      nativeExplicitModel = mkHome [ nativeCommon { programs.shmulcode.common.models.default = "common-model"; programs.shmulcode.providers.anthropic.models.default = "claude-x"; } ];
+      engineText = c: id: drvText (enginesOf c).${id};
 
       sorted = lib.sort (a: b: a < b);
       skillKeys = map (n: ".claude/skills/${n}") manifest.skills;
@@ -226,6 +242,23 @@
         { name = "T8 mcpPackage null (aarch64 shape): evaluates"; ok = (builtins.tryEval smNoPackMcp.config.home-files.drvPath).success; }
         { name = "T8 mcpPackage null: mcpConfigFile null"; ok = smNoPackMcp.config.programs.shmulsidian.mcpConfigFile == null; }
         { name = "T8 mcpPackage null: no flag"; ok = !(lib.hasInfix "--mcp-config" (launcherText smNoPackMcp)); }
+
+        # ---- Test 9: one shared tail on every engine (HOST-04) -------------
+        { name = "T9 engines exist incl. native anthropic"; ok = builtins.attrNames bothEngines == [ "anthropic" "deepseek" "xiaomi" "zai" ]; }
+        { name = "T9 every engine: rea flag then shmulsidian flag, in order"; ok = builtins.all (orderedOk smBoth) (builtins.attrValues (engineTexts smBoth)); }
+        { name = "T9 every engine: no strict-mcp-config"; ok = builtins.all (t: !(lib.hasInfix "strict-mcp-config" t)) (builtins.attrValues (engineTexts smBoth)); }
+        { name = "T9 rea mcpConfig=false: rea path absent from every engine"; ok = builtins.all (t: !(lib.hasInfix (reaPath reaNoMcpSm) t)) (builtins.attrValues (engineTexts reaNoMcpSm)); }
+        { name = "T9 rea mcpConfig=false: shmulsidian flag still present (control)"; ok = builtins.all (t: lib.hasInfix (smPath reaNoMcpSm) t) (builtins.attrValues (engineTexts reaNoMcpSm)); }
+        { name = "T9 master off: claude.package still evaluates"; ok = (builtins.tryEval smMasterOff.config.programs.shmulcode.claude.package.drvPath).success; }
+        { name = "T9 master off: nothing from shmulcode installed"; ok = !(builtins.elem "claude" (pkgNames smMasterOff)); }
+        { name = "T9 native: common.models.default does not change the engine"; ok = engineText nativeWithCommonModel "anthropic" == engineText nativeWithoutModel "anthropic"; }
+        { name = "T9 native: settings file exists (control)"; ok = lib.hasInfix "--settings" (engineText nativeWithoutModel "anthropic"); }
+        { name = "T9 native: explicit providers.anthropic.models.default changes it"; ok = engineText nativeExplicitModel "anthropic" != engineText nativeWithoutModel "anthropic"; }
+        # D-25 (WR-06): a non-enabled registry engine gets common settings only;
+        # common.models.default (possibly another provider's model) never reaches it.
+        { name = "T9 non-enabled engine: common.models.default does not change it (D-25)"; ok = engineText nativeWithCommonModel "zai" == engineText nativeWithoutModel "zai"; }
+        { name = "T9 non-enabled engine: common settings reach it (control)"; ok = engineText nativeWithoutModel "zai" != engineText (mkHome [ ]) "zai" && lib.hasInfix "--settings" (engineText nativeWithoutModel "zai"); }
+        { name = "T9 non-enabled engine: no settings file without common settings"; ok = !(lib.hasInfix "--settings" (engineText (mkHome [ ]) "zai")); }
       ];
 
       failures = map (t: t.name) (builtins.filter (t: !t.ok) tests);

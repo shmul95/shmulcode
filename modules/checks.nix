@@ -48,9 +48,14 @@
       # cheap and offline while still exercising the exact symlinkJoin shape.
       # shmulcode is the real admin package: its script has no claude exec, so
       # it adds nothing to the build closure.
+      # Phase 19 D-24: the dispatcher + aliases + legacy launchers.
+      stubSurface = (import ../lib/mk-surface.nix { inherit lib; }) {
+        inherit pkgs instances;
+        claudePackage = stubClaude;
+      };
       stubBundle = pkgs.symlinkJoin {
         name = "shmulcode";
-        paths = builtins.attrValues stubLaunchers ++ [ ps.config.packages.shmulcode ];
+        paths = stubSurface.bundleLaunchers ++ [ ps.config.packages.shmulcode ];
       };
 
       name = "testcode";
@@ -103,8 +108,9 @@
       # Success canary: one baked instance plus one renamed, runtime-resolution
       # instance (the latter exercises envName in the XDG/HOME path and the hint).
       hmGood = mkHome [{
-        programs.shmulcode.instances = {
-          mimocode = {
+        programs.shmulcode.claudeCodePackage = hmStub;  # never fetch the real unfree claude-code (Phase 20 Pitfall 1)
+        programs.shmulcode.providers = {
+          xiaomi = {
             enable = true;
             envFile = "/run/agenix/mimocode-env";
             package = hmStub;
@@ -113,6 +119,7 @@
             enable = true;
             command = "grok";
             envFile = null;
+            extraEnv.ANTHROPIC_BASE_URL = "https://grok.test/anthropic";
             package = hmStub;
           };
         };
@@ -124,12 +131,12 @@
 
       # Defining only envFile must NOT enable the instance (explicit enable).
       hmDisabledOnly = mkHome [{
-        programs.shmulcode.instances.deepcode.envFile = "/run/agenix/deepcode-env";
+        programs.shmulcode.providers.deepseek.envFile = "/run/agenix/deepcode-env";
       }];
 
       # Failure probes, one per assertion.
       hmStore = mkHome [{
-        programs.shmulcode.instances.mimocode = {
+        programs.shmulcode.providers.xiaomi = {
           enable = true;
           envFile = "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-env";
           package = hmStub;
@@ -137,7 +144,7 @@
       }];
 
       hmEmpty = mkHome [{
-        programs.shmulcode.instances.mimocode = {
+        programs.shmulcode.providers.xiaomi = {
           enable = true;
           envFile = "";
           package = hmStub;
@@ -146,7 +153,7 @@
 
       # WR-02: a non-prefix form of a store path must also be rejected.
       hmStoreInfix = mkHome [{
-        programs.shmulcode.instances.mimocode = {
+        programs.shmulcode.providers.xiaomi = {
           enable = true;
           envFile = "//nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-env";
           package = hmStub;
@@ -155,7 +162,7 @@
 
       # WR-01: a credential in extraEnv would be baked into the store.
       hmSecretExtraEnv = mkHome [{
-        programs.shmulcode.instances.mimocode = {
+        programs.shmulcode.providers.xiaomi = {
           enable = true;
           envFile = "/run/agenix/mimocode-env";
           package = hmStub;
@@ -165,7 +172,7 @@
 
       # WR-03: a tilde never expands in the double-quoted baked path.
       hmTildePath = mkHome [{
-        programs.shmulcode.instances.mimocode = {
+        programs.shmulcode.providers.xiaomi = {
           enable = true;
           envFile = "~/secrets/mimocode.env";
           package = hmStub;
@@ -174,7 +181,7 @@
 
       # WR-04: an empty any-of group renders invalid bash.
       hmEmptyVarGroup = mkHome [{
-        programs.shmulcode.instances.mimocode = {
+        programs.shmulcode.providers.xiaomi = {
           enable = true;
           envFile = "/run/agenix/mimocode-env";
           package = hmStub;
@@ -183,7 +190,7 @@
       }];
 
       hmBadCommand = mkHome [{
-        programs.shmulcode.instances.mimocode = {
+        programs.shmulcode.providers.xiaomi = {
           enable = true;
           command = "mimo; touch /tmp/pwned";
           envFile = "/run/agenix/mimocode-env";
@@ -192,7 +199,7 @@
       }];
 
       hmBadVars = mkHome [{
-        programs.shmulcode.instances.mimocode = {
+        programs.shmulcode.providers.xiaomi = {
           enable = true;
           envFile = "/run/agenix/mimocode-env";
           requiredVars = [ "ANTHROPIC_BASE_URL; touch /tmp/pwned" ];
@@ -201,7 +208,7 @@
       }];
 
       hmBadPath = mkHome [{
-        programs.shmulcode.instances.mimocode = {
+        programs.shmulcode.providers.xiaomi = {
           enable = true;
           envFile = "/run/agenix/mimo code\"$(touch /tmp/pwned)";
           package = hmStub;
@@ -209,14 +216,14 @@
       }];
 
       hmDup = mkHome [{
-        programs.shmulcode.instances = {
-          mimocode = { enable = true; command = "same"; envFile = "/run/agenix/a"; package = hmStub; };
-          deepcode = { enable = true; command = "same"; envFile = "/run/agenix/b"; package = hmStub; };
+        programs.shmulcode.providers = {
+          xiaomi = { enable = true; command = "same"; envFile = "/run/agenix/a"; package = hmStub; };
+          deepseek = { enable = true; command = "same"; envFile = "/run/agenix/b"; package = hmStub; };
         };
       }];
 
       hmReserved = mkHome [{
-        programs.shmulcode.instances.mimocode = {
+        programs.shmulcode.providers.xiaomi = {
           enable = true;
           command = "claude";
           envFile = "/run/agenix/a";
@@ -236,7 +243,7 @@
         })
         ({ config, ... }: {
           config.age.secrets."mimocode-env".path = "/run/agenix/mimocode-env";
-          config.programs.shmulcode.instances.mimocode = {
+          config.programs.shmulcode.providers.xiaomi = {
             enable = true;
             envFile = config.age.secrets."mimocode-env".path;
             package = hmStub;
@@ -244,23 +251,90 @@
         })
       ];
 
+      # Phase 15 probes: anthropic is subscription-only, extraModels collisions, typo guard.
+      hmAnthropicKey = mkHome [{
+        programs.shmulcode.providers.anthropic = { enable = true; keyFile = "/run/agenix/x"; package = hmStub; };
+      }];
+      hmExtra = models: mkHome [{
+        programs.shmulcode.providers.zai = { enable = true; keyFile = "/run/agenix/zai-key"; extraModels = models; package = hmStub; };
+      }];
+      hmTypo = mkHome [{
+        programs.shmulcode.providers.zia = { enable = true; package = hmStub; };
+      }];
+
+      # ---- Phase 20 D-14: single owner of bin/claude ----
+      # Each negative has a positive twin from the same fixture shape (Pitfall 6).
+      # WR-01: stub and `extra` are SEPARATE module list items so the module
+      # system merges them; a shallow `//` would let extra's `programs` key
+      # replace the whole attrset and silently drop the stub.
+      hmClaudeOwner = extra: mkHome [ { programs.shmulcode.claudeCodePackage = hmStub; } extra ];
+      hmCcDefault = hmClaudeOwner { programs.claude-code.enable = true; };
+      hmCcNull = hmClaudeOwner { programs.claude-code = { enable = true; package = null; }; };
+      hmShimText = { programs.shmulcode.claudeCodePackage = hmStub; home.file.".local/bin/claude".text = "#!/bin/sh\n"; };
+      hmShim = mkHome [ hmShimText ];
+      hmShimTarget = mkHome [{
+        programs.shmulcode.claudeCodePackage = hmStub;
+        home.file.foo = { text = "x"; target = ".local/bin/claude"; };
+      }];
+      hmShimClaudeOff = mkHome [ hmShimText { programs.shmulcode.claude.enable = false; } ];
+      hmShimDisabled = mkHome [{
+        programs.shmulcode.claudeCodePackage = hmStub;
+        home.file.".local/bin/claude" = { enable = false; text = "x"; };
+      }];
+      # WR-03: other shapes of a second bin/claude claimant.
+      hmShimWith = file: mkHome [{
+        programs.shmulcode.claudeCodePackage = hmStub;
+        home.file.foo = file;
+      }];
+      # "./" prefix: HM's file-type only strips "$HOME/", so it reaches the assertion verbatim.
+      hmShimDotTarget = hmShimWith { text = "x"; target = "./.local/bin/claude"; };
+      # recursive .local/bin: a directory link that can carry `claude`; the module
+      # never reads the source at eval time (SEC-01), so it is rejected outright.
+      hmRecursiveBin = target: hmShimWith {
+        source = pkgs.runCommand "fake-local-bin" { } "mkdir -p $out; touch $out/claude";
+        inherit target;
+        recursive = true;
+      };
+      hmShimRecursiveDrv = hmRecursiveBin ".local/bin";
+      # positive twin: the same recursive link onto a directory that is not .local/bin.
+      hmShimRecursiveElsewhere = hmRecursiveBin ".local/share/tools";
+
+      # WR-02: claude.package is defined outside `mkIf cfg.enable` (D-23), so a
+      # host with the master switch off can still read it (hosts' Vigil units).
+      # The input-validation gates must guard it there too. Twins differ only
+      # in the keyFile value (store path vs runtime path).
+      hmMasterOff = keyFile: mkHome [{
+        programs.shmulcode = {
+          enable = false;
+          claudeCodePackage = hmStub;
+          providers.zai = { enable = true; inherit keyFile; };
+        };
+      }];
+      hmMasterOffBad = hmMasterOff "/nix/store/0000000000000000000000000000000-zai-key";
+      hmMasterOffOk = hmMasterOff "/run/agenix/zai-key";
+
       # tryEval catches HM's assertion throw; use drvPath to force config + assertions.
       hmTry = x: (builtins.tryEval (builtins.deepSeq x x)).success;
       hmPackageNames = h: map (p: p.name) h.config.home.packages;
+      # WR-01: a D-14 fixture must bind the stub, never the real unfree claude-code.
+      hmStubBound = h: h.config.programs.shmulcode.claudeCodePackage.drvPath == hmStub.drvPath;
 
       hmResults = {
         goodActivates = hmTry hmGood.activationPackage.drvPath;
         goodPackages = hmPackageNames hmGood;
-        zeroHasNoLaunchers = !(builtins.any
-          (n: builtins.elem n (hmPackageNames hmZero))
-          [ "mimocode" "deepcode" "grokcode" "zcode" "grok" ]);
+        # D-22: with zero providers the only shmulcode-owned packages are the
+        # claude dispatcher, the admin command and the usage tools.
+        zeroHasNoLaunchers = builtins.all
+          (n: n == "claude" || n == "hm-session-vars.sh" || lib.hasPrefix "shmulcode" n)
+          (hmPackageNames hmZero);
         # HMOD-07 (the "built-ins are available" half): a config that enables
         # nothing must still SEE the three built-in instances as declared
         # options. Without this, an empty `instances` default would pass
         # zeroHasNoLaunchers vacuously.
         builtinsAreDeclared =
-          builtins.attrNames hmZero.config.programs.shmulcode.instances
-            == [ "deepcode" "grokcode" "mimocode" "zcode" ];
+          builtins.attrNames hmZero.config.programs.shmulcode.providers
+            == [ "deepseek" "xiaomi" "zai" ]
+          && builtins.all (p: !p.enable) (builtins.attrValues hmZero.config.programs.shmulcode.providers);
         disabledOnlyHasNoLaunchers = !(builtins.elem "deepcode" (hmPackageNames hmDisabledOnly));
         storeFails = !(hmTry hmStore.activationPackage.drvPath);
         storeInfixFails = !(hmTry hmStoreInfix.activationPackage.drvPath);
@@ -274,6 +348,40 @@
         duplicateCommandsFail = !(hmTry hmDup.activationPackage.drvPath);
         reservedCommandFails = !(hmTry hmReserved.activationPackage.drvPath);
         agenixRefEvaluates = hmTry hmAgenix.activationPackage.drvPath;
+        anthropicNoKey = !(hmTry hmAnthropicKey.activationPackage.drvPath);
+        extraModelsSonnetFails = !(hmTry (hmExtra [ "sonnet" ]).activationPackage.drvPath);
+        extraModelsClaudeFails = !(hmTry (hmExtra [ "claude-x" ]).activationPackage.drvPath);
+        extraModelsOk = hmTry (hmExtra [ "glm-9" ]).activationPackage.drvPath;
+        typoProviderFails = !(hmTry hmTypo.activationPackage.drvPath);
+        # Phase 20 (HOST-01, D-01/D-14/D-22). There is deliberately NO eval key
+        # for "claudeCodePackage never defaults from programs.claude-code.package"
+        # (D-08): that is guarded by a grep of lib/hm-module.nix instead.
+        claudeInstalled = builtins.length (builtins.filter (n: n == "claude") (hmPackageNames hmGood)) == 1;
+        engineNotInPackages =
+          let names = hmPackageNames hmGood;
+          in !(builtins.elem "shmulcode-anthropic" names) && names == lib.unique names;
+        claudeCodeOwnerFails = !(hmTry hmCcDefault.activationPackage.drvPath);
+        claudeCodeNullOk = hmTry hmCcNull.activationPackage.drvPath;
+        homeFileShimFails = !(hmTry hmShim.activationPackage.drvPath);
+        homeFileTargetShimFails = !(hmTry hmShimTarget.activationPackage.drvPath);
+        claudeDisabledShimOk = hmTry hmShimClaudeOff.activationPackage.drvPath;
+        shimDisabledEntryOk = hmTry hmShimDisabled.activationPackage.drvPath;
+        # WR-01: every D-14 twin binds the stub (otherwise the twins differ in
+        # more than the property under test and could fetch the real binary).
+        # Only the positives can be read: HM checks assertions on any config
+        # access, and the negatives share the same hmClaudeOwner/hmShimText shape.
+        claudeOwnerFixturesStubBound = builtins.all hmStubBound [
+          hmCcNull hmShimClaudeOff hmShimDisabled
+        ];
+        homeFileDotTargetShimFails = !(hmTry hmShimDotTarget.activationPackage.drvPath);
+        homeFileRecursiveBinFails = !(hmTry hmShimRecursiveDrv.activationPackage.drvPath);
+        homeFileRecursiveElsewhereOk = hmTry hmShimRecursiveElsewhere.activationPackage.drvPath;
+        # WR-02: master switch off; reading claude.package still validates.
+        masterOffInvalidPackageFails = !(hmTry hmMasterOffBad.config.programs.shmulcode.claude.package.drvPath);
+        masterOffInvalidEnginesFail = !(hmTry hmMasterOffBad.config.programs.shmulcode.claude.engines.zai.drvPath);
+        masterOffValidPackageOk = hmTry hmMasterOffOk.config.programs.shmulcode.claude.package.drvPath;
+        # ...while a server home that never reads it keeps activating.
+        masterOffActivates = hmTry hmMasterOffBad.activationPackage.drvPath;
       };
     in
     {
@@ -290,27 +398,38 @@
         packages-surface =
           let
             names = builtins.attrNames instances;          # already sorted
-            expectedPackages = builtins.sort builtins.lessThan (names ++ [ "default" "shmulcode" "pack-probe-home-on" "pack-probe-home-off" ]);
+            # Phase 19 D-24: claude (the dispatcher) joins the surface.
+            expectedPackages = builtins.sort builtins.lessThan (names ++ [ "claude" "default" "shmulcode" "pack-probe-home-on" "pack-probe-home-off" ]);
+            launcherNames = map (d: d.name) ps.config.packages.default.launchers;
           in
           builtins.seq ps.config.packages.default.drvPath (
             assert builtins.all (n: builtins.elem n names) [ "mimocode" "deepcode" "grokcode" "zcode" ];
             assert builtins.attrNames ps.config.packages == expectedPackages;
-            assert builtins.attrNames ps.config.apps == names;
+            # Phase 19 D-24: apps.claude exists; engines are not apps.
+            assert builtins.attrNames ps.config.apps == builtins.sort builtins.lessThan (names ++ [ "claude" ]);
             assert builtins.all (n: ps.config.packages.${n}.meta.mainProgram == n) names;
+            assert ps.config.packages.claude.meta.mainProgram == "claude";
+            # Phase 19 D-24: engines stay internal (no package, no app).
+            assert !(ps.config.packages ? shmulcode-anthropic);
+            assert !(builtins.any (n: lib.hasSuffix "-engine" n || lib.hasPrefix "shmulcode-" n) (builtins.attrNames ps.config.packages ++ builtins.attrNames ps.config.apps));
             assert ps.config.packages.shmulcode.meta.mainProgram == "shmulcode";
             assert ps.config.packages.default.name == "shmulcode";
-            # passthru.launchers keeps its Phase 3 meaning: launchers only.
-            assert map (d: d.name) ps.config.packages.default.launchers == names;
-            assert !(builtins.elem "claude" (map (d: d.name) ps.config.packages.default.launchers));
+            # passthru.launchers keeps its Phase 3 meaning: launchers only
+            # (Phase 19 D-24: dispatcher first, then aliases + legacy by name).
+            assert launcherNames == [ "claude" ] ++ names;
+            # Phase 19 D-24: exactly one claude launcher and never claude-code.
+            assert builtins.length (builtins.filter (n: n == "claude") launcherNames) == 1;
+            assert !(builtins.any (p: lib.getName p == "claude-code") (ps.config.packages.default.launchers ++ [ ps.config.packages.default.admin ]));
             # ADMIN: the bundle joins the launchers AND the admin command.
             assert ps.config.packages.default.admin == ps.config.packages.shmulcode;
             # WR-01 (extended): compare by store path so a regression to a
             # launcher-only bundle fails here even if passthru stays correct.
             assert map toString ps.config.packages.default.paths
               == map toString (ps.config.packages.default.launchers ++ [ ps.config.packages.default.admin ]);
-            assert builtins.length ps.config.packages.default.paths == builtins.length names + 1;
-            assert builtins.all (n: ps.config.apps.${n}.type == "app") names;
-            assert builtins.all (n: ps.config.apps.${n}.program == lib.getExe ps.config.packages.${n}) names;
+            # Phase 19 D-24: dispatcher + instances + admin.
+            assert builtins.length ps.config.packages.default.paths == builtins.length names + 2;
+            assert builtins.all (n: ps.config.apps.${n}.type == "app") (names ++ [ "claude" ]);
+            assert builtins.all (n: ps.config.apps.${n}.program == lib.getExe ps.config.packages.${n}) (names ++ [ "claude" ]);
             pkgs.writeText "packages-surface-ok" "ok"
           );
 
@@ -345,6 +464,20 @@
               or [ "ANTHROPIC_BASE_URL" [ "ANTHROPIC_AUTH_TOKEN" "ANTHROPIC_API_KEY" ] ])
           ) (builtins.attrNames instances)}
 
+          # Phase 19 D-24: aliases exec the dispatcher by absolute store path
+          # with --provider and rebuild the env exactly; no PATH lookup.
+          ${lib.concatMapStrings (n: ''
+            AL=${stubSurface.aliases.${n}}/bin/${n}
+            grep -q -- "--provider ${instances.${n}.provider}" "$AL" || fail "ALIAS ${n}: --provider missing"
+            grep -Eq '/nix/store/[^ ]+/bin/claude' "$AL" || fail "ALIAS ${n}: dispatcher store path missing"
+            grep -q 'env -i --' "$AL" || fail "ALIAS ${n}: exact-env exec missing"
+            grep -q 'command -v' "$AL" && fail "ALIAS ${n}: PATH lookup present"
+            grep -Eq '^[[:space:]]*exec claude' "$AL" && fail "ALIAS ${n}: bare exec claude"
+          '') (builtins.attrNames stubSurface.aliases)}
+          DS=${stubSurface.dispatcher}/bin/claude
+          grep -Eq 'exec /nix/store|env -i --' "$DS" || fail "dispatcher exec missing"
+          grep -q 'command -v' "$DS" && fail "dispatcher PATH lookup present"
+
           A=${stubLaunchers.mimocode}/bin/mimocode
           # Resolve the fourth launcher's bin from its own meta.mainProgram
           # rather than hardcoding datacode, so control 0 below stays reachable
@@ -371,8 +504,12 @@
           touch "$OUT"
         '';
 
-        # DIST-03 + ADMIN-03 bundling: the default bundle is exactly one bin per
-        # instance plus `shmulcode`, and never `claude`. Uses stubBundle, never
+        # DIST-03 + ADMIN-03 bundling (Phase 19 D-24): the default bundle's bin/
+        # is exactly: one `claude` that is the dispatcher, one bin per instance
+        # (aliases and legacy launchers, each resolving to its own package) and
+        # `shmulcode`. Never claude-code's own binary or `.claude-wrapped`.
+        # symlinkJoin resolves bin/ collisions silently, so the layout is
+        # asserted on the built output. Uses stubBundle, never
         # ps.config.packages.default, so this check does not pull claude-code in.
         bundle-layout = pkgs.runCommand "bundle-layout" {
           nativeBuildInputs = [ pkgs.coreutils pkgs.gnugrep ];
@@ -381,15 +518,22 @@
           OUT=$out
           fail() { echo "FAIL: $*" >&2; exit 1; }
           B=${stubBundle}
-          names="${lib.concatStringsSep " " (builtins.attrNames instances)}"
-          for n in $names; do
-            test -e "$B/bin/$n" || fail "bundle missing bin/$n"
+          for n in claude ${lib.concatStringsSep " " (builtins.attrNames instances)} shmulcode; do
+            test -x "$B/bin/$n" || fail "bundle missing bin/$n"
           done
-          test -x "$B/bin/shmulcode" || fail "bundle missing executable bin/shmulcode"
-          count=$(ls "$B/bin" | wc -l)
-          [ "$count" -eq ${toString (builtins.length (builtins.attrNames instances) + 1)} ] \
-            || fail "bundle bin count $count (want ${toString (builtins.length (builtins.attrNames instances) + 1)})"
-          [ ! -e "$B/bin/claude" ] || fail "bundle ships claude"
+          count=$(find "$B/bin" -mindepth 1 -maxdepth 1 | wc -l)
+          [ "$count" -eq ${toString (builtins.length (builtins.attrNames instances) + 2)} ] \
+            || { ls -la "$B/bin" >&2; fail "bundle bin count $count, want ${toString (builtins.length (builtins.attrNames instances) + 2)}"; }
+          [ "$(readlink -f "$B/bin/claude")" = "$(readlink -f ${stubSurface.dispatcher}/bin/claude)" ] \
+            || fail "bin/claude is not the dispatcher"
+          [ "$(readlink -f "$B/bin/claude")" != "$(readlink -f ${lib.getExe stubClaude})" ] \
+            || fail "bin/claude is claude-code's own binary"
+          ${lib.concatMapStrings (n: ''
+            [ "$(readlink -f "$B/bin/${n}")" = "$(readlink -f ${lib.getExe stubSurface.launcherSet.${n}})" ] \
+              || fail "bin/${n} is not its own launcher"
+          '') (builtins.attrNames stubSurface.launcherSet)}
+          [ ! -e "$B/bin/.claude-wrapped" ] || fail "bundle ships claude-code (.claude-wrapped)"
+          [ ! -e "$B/bin/claude-code" ] || fail "bundle ships a claude-code binary"
           # The admin command is diagnostics only: it must never launch claude.
           if grep -qE 'exec /nix/store/[^ "]+/bin/claude' "$B/bin/shmulcode"; then
             fail "admin command execs claude"
@@ -827,7 +971,21 @@
               && r.badPathFails
               && r.duplicateCommandsFail
               && r.reservedCommandFails
-              && r.agenixRefEvaluates;
+              && r.agenixRefEvaluates
+              && r.anthropicNoKey
+              && r.extraModelsSonnetFails
+              && r.extraModelsClaudeFails
+              && r.extraModelsOk
+              && r.typoProviderFails
+              && r.claudeInstalled && r.engineNotInPackages
+              && r.claudeCodeOwnerFails && r.claudeCodeNullOk
+              && r.homeFileShimFails && r.homeFileTargetShimFails
+              && r.claudeDisabledShimOk && r.shimDisabledEntryOk
+              && r.claudeOwnerFixturesStubBound
+              && r.masterOffInvalidPackageFails && r.masterOffInvalidEnginesFail
+              && r.masterOffValidPackageOk && r.masterOffActivates
+              && r.homeFileDotTargetShimFails && r.homeFileRecursiveBinFails
+              && r.homeFileRecursiveElsewhereOk;
           in
           if ok
           then pkgs.writeText "hm-module-results" (builtins.toJSON r)
@@ -838,6 +996,8 @@
         # the generated script, the baked branch has no fallback, and the
         # renamed instance kept the instance-name path/hint.
         hm-module-activation = pkgs.runCommand "hm-module-activation" {
+          ENGINE_XIAOMI = hmGood.config.programs.shmulcode.claude.engines.xiaomi;
+          DISPATCHER = hmGood.config.programs.shmulcode.claude.package;
           nativeBuildInputs = [ pkgs.coreutils pkgs.gnugrep ];
         } ''
           set -euo pipefail
@@ -846,8 +1006,23 @@
           G=${hmGood.activationPackage}
 
           # Baked instance: path present, no runtime fallback branches.
-          W="$G/home-path/bin/mimocode"
-          test -x "$W" || fail "activation lacks home-path/bin/mimocode"
+          # D-22: bin/mimocode is now an ALIAS onto the dispatcher; the baked env
+          # path lives in the ENGINE (claude.engines.xiaomi), which is never in home.packages.
+          A="$G/home-path/bin/mimocode"
+          test -x "$A" || fail "activation lacks home-path/bin/mimocode"
+          grep -qF -- "--provider" "$A" || fail "mimocode is not an alias onto the dispatcher"
+          grep -qF "$DISPATCHER/bin/claude" "$A" || fail "alias does not exec the dispatcher by store path"
+          W="$ENGINE_XIAOMI/bin/mimocode"
+          test -x "$W" || fail "engine lacks bin/mimocode"
+
+          # Exactly one bin/claude and it is the dispatcher, bound to the stub.
+          test "$(ls "$G/home-path/bin" | grep -c "^claude$")" = 1 || fail "expected exactly one bin/claude in home-path"
+          grep -qF "claude_exe=${hmStub}" "$G/home-path/bin/claude" || fail "dispatcher does not bind the injected claude package"
+          if grep -qE "claude_exe=.*claude-code" "$G/home-path/bin/claude"; then fail "dispatcher binds the real claude-code"; fi
+          if test -e "$G/home-path/bin/shmulcode-anthropic"; then fail "engine leaked into home.packages"; fi
+          for p in "$G/home-path/bin/claude" "$A" "$W"; do
+            if grep -qE 'sk-[A-Za-z0-9]{8,}' "$p"; then fail "credential-looking value in $p"; fi
+          done
           grep -qE 'exec /nix/store/[^ "]+/bin/claude' "$W" || fail "wrapper does not exec an absolute claude path"
           if grep -qE 'exec /nix/store/[^ "]+claude-code[^ "]*/bin/claude' "$W"; then
             fail "wrapper execs the real claude-code package, not the stub"
@@ -861,7 +1036,6 @@
           R="$G/home-path/bin/grok"
           test -x "$R" || fail "activation lacks the renamed home-path/bin/grok"
           if test -e "$G/home-path/bin/grokcode"; then fail "rename left a grokcode binary"; fi
-          if test -e "$G/home-path/bin/claude"; then fail "bare claude was installed into home.packages"; fi
           grep -qF 'XDG_CONFIG_HOME' "$R" || fail "positive control: runtime wrapper lacks XDG branch"
           grep -qF '.config/grokcode/env' "$R" || fail "renamed wrapper path segment is not the instance name"
           grep -qF 'shmulcode init grokcode' "$R" || fail "renamed wrapper init hint is not the instance name"

@@ -13,9 +13,8 @@ let
   hmModule = import ../lib/hm-module.nix {
     inherit (inputs) nixpkgs;
     supportedSystems = config.systems;
-    # Lets the module install the `shmulcode` admin command for consumers.
-    # It is the flake-built command: it sees built-ins and runtime-resolved
-    # paths, not a consumer's build-time baked paths (use SHMULCODE_DEBUG).
+    # Retained for call-site compatibility only: the module now builds its own
+    # admin command with lib/mk-admin.nix from the HM-merged table.
     shmulcodePackages = inputs.self.packages;
     # Pack HM modules from the flake's gsd, rea and shmulsidian-pack inputs;
     # enabled through programs.shmulcode.{gsd,rea,shmulsidian}.enable.

@@ -1,9 +1,7 @@
 { lib, ... }:
 let
   instances = import ./_instances.nix;
-  mkLauncher = import ../lib/mk-launcher.nix;
-  inherit (import ../lib/mk-instance-launchers.nix { inherit lib mkLauncher; })
-    mkInstanceLaunchers;
+  mkSurface = import ../lib/mk-surface.nix { inherit lib; };
   instanceNames = builtins.attrNames instances;
 in
 assert lib.assertMsg
@@ -21,35 +19,34 @@ assert lib.assertMsg
 {
   perSystem = { pkgs, config, ... }:
     let
-      # One builder for every instance; provider differences are data only.
-      # The mapping is shared with the INST-04 check so that check exercises
-      # the real packaging path (see lib/mk-instance-launchers.nix).
-      launchers = mkInstanceLaunchers instances pkgs pkgs.claude-code;
+      # Same composition the checks use (lib/mk-surface.nix); Phase 20's HM
+      # module calls the same builder (D-13).
+      surface = mkSurface { inherit pkgs instances; claudePackage = pkgs.claude-code; };
+      userFacing = surface.launcherSet // { claude = surface.dispatcher; };
     in
     {
-      # packages.default is the profile-install surface: the three launcher
-      # binaries plus the admin command. Including pkgs.claude-code would
-      # collide with a consumer's programs.claude-code and inflate the
-      # profile (DIST-03). passthru.launchers keeps its Phase 3 meaning
-      # (launchers only); passthru.admin exposes the admin command.
-      packages = launchers // {
+      # Phase 19 D-24: packages.default bundles the dispatcher (the one
+      # bin/claude), the aliases, grokcode and the admin command; never
+      # claude-code (collides with programs.claude-code, DIST-03). Engines are
+      # internal and appear in no package or app.
+      packages = userFacing // {
         default = pkgs.symlinkJoin {
           name = "shmulcode";
-          paths = builtins.attrValues launchers ++ [ config.packages.shmulcode ];
-          passthru.launchers = builtins.attrValues launchers;
+          paths = surface.bundleLaunchers ++ [ config.packages.shmulcode ];
+          passthru.launchers = surface.bundleLaunchers;
           passthru.admin = config.packages.shmulcode;
         };
       };
 
-      # Explicit apps: nix run resolves apps before packages, and the string
-      # form is portable (flake-parts would coerce a derivation, but passing
-      # lib.getExe explicitly matches the verified shape).
       apps = lib.mapAttrs
         (name: pkg: {
           type = "app";
           program = lib.getExe pkg;
-          meta.description = instances.${name}.description;
+          meta.description =
+            if name == "claude"
+            then "claude — Claude Code with --model/--provider routing; plain passthrough otherwise"
+            else instances.${name}.description;
         })
-        launchers;
+        userFacing;
     };
 }

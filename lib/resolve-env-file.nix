@@ -20,6 +20,21 @@ rec {
   # "ANTHROPIC_AUTH_TOKEN/ANTHROPIC_API_KEY"].
   requiredLabels = requiredVars: map label requiredVars;
 
+  # True when a baked path string references XDG_RUNTIME_DIR (braced or bare).
+  usesXdgRuntime = s: s != null && lib.hasInfix "XDG_RUNTIME_DIR" s;
+
+  # Rewrites ${XDG_RUNTIME_DIR} and bare $XDG_RUNTIME_DIR (not a longer name)
+  # to ${__xrd}. The launcher defines __xrd as the variable, or /run/user/<uid>
+  # when it is unset or empty (D-09, D-32), so a scrubbed environment cannot
+  # collapse the path to /agenix/... Callers pass strings only.
+  expandXdgRuntime = s:
+    let
+      braced = lib.replaceStrings [ "\${XDG_RUNTIME_DIR}" ] [ "\${__xrd}" ] s;
+    in
+    lib.concatStrings (map
+      (x: if builtins.isList x then "\${__xrd}" + builtins.elemAt x 0 else x)
+      (builtins.split "\\$XDG_RUNTIME_DIR([^A-Za-z0-9_]|$)" braced));
+
   # bash that appends the NAME of every unmet requirement to `missing`.
   # Caller must declare `missing=()` first. Values are never read into a message.
   mkRequiredChecks = requiredVars:
@@ -64,7 +79,8 @@ rec {
         # variable degrades to an empty segment and the normal missing-file
         # path reports it at exit 78 instead of nounset aborting at exit 1.
         set +u
-        env_file="${baked}"; origin="baked path"
+        # The caller must define __xrd first when usesXdgRuntime baked.
+        env_file="${expandXdgRuntime baked}"; origin="baked path"
         set -u
       fi
     '';

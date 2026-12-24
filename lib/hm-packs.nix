@@ -16,7 +16,7 @@ in
   options.programs.shmulcode = {
     gsd.enable = lib.mkEnableOption ''
       the GSD pack (`programs.gsd`). Off by default and independent of
-      `programs.shmulcode.instances`. Implemented with `lib.mkDefault`, so a
+      `programs.shmulcode.providers`. Implemented with `lib.mkDefault`, so a
       host can still override `programs.gsd.enable` directly. Gated by the
       master `programs.shmulcode.enable`
     '';
@@ -24,7 +24,7 @@ in
     rea = {
       enable = lib.mkEnableOption ''
         the REA pack (`programs.rea`). Off by default and independent of
-        `programs.shmulcode.instances`. Implemented with `lib.mkDefault`, so a
+        `programs.shmulcode.providers`. Implemented with `lib.mkDefault`, so a
         host can still override `programs.rea.enable` directly. Gated by the
         master `programs.shmulcode.enable`
       '';
@@ -45,7 +45,7 @@ in
     shmulsidian = {
       enable = lib.mkEnableOption ''
         the shmulsidian pack (`programs.shmulsidian`). Off by default and
-        independent of `programs.shmulcode.instances`. Implemented with
+        independent of `programs.shmulcode.providers`. Implemented with
         `lib.mkDefault`, so a host can still override
         `programs.shmulsidian.enable` directly. Gated by the master
         `programs.shmulcode.enable`

@@ -96,6 +96,66 @@ mimocode                        # TUI opens; Ctrl-C returns cleanly to the promp
 Expected: the debug line names `/run/agenix/<name>-env` with `(baked path)` — that
 proves the module's build-time path is in effect and XDG is not being used.
 
+## Home Manager now owns `claude`
+
+From Phase 20 the Home Manager module is the single owner of `bin/claude`. With
+the module imported, `programs.shmulcode.claude.enable` (default `true`)
+installs the dispatcher as `claude`. Routed launches go to a per-provider
+engine and receive the pack args (rea/shmulsidian `--mcp-config`) and
+`--settings`: `--provider <id>` (including `--provider anthropic`),
+`--model <foreign id>` (a non-Claude model id that resolves to a provider) and
+`--model auto`. Everything else is passed through to the real binary
+unchanged, with no pack args and no `--settings`: plain `claude`, and
+`claude --model <native alias or claude-*>` without `--provider` (for example
+`claude --model opus`; locked dispatcher decision table, Phase 19 D-15, see
+[DISPATCHER.md](DISPATCHER.md)). To get the pack args on the subscription, use
+`claude --provider anthropic [--model opus]`.
+
+- `programs.shmulcode.claude.package` is the dispatcher the module built; it is
+  read-only in practice. A consumer that must reference it from another module
+  (for example a launcher unit that cannot rely on `PATH`) should use that
+  option's absolute store path. Reading it validates the provider
+  configuration even when `programs.shmulcode.enable = false`: an invalid
+  provider config (including an `auto.chain` entry that is not enabled on
+  that host) fails evaluation.
+- `programs.shmulcode.claudeCodePackage` selects the real claude-code binary
+  (default: the flake pin, never `programs.claude-code.package`).
+- Aliases: each enabled provider gets its command, and `zcode` is equivalent to
+  `claude --provider zai` (likewise `deepcode`, `mimocode`).
+- Shell completions ship with the admin package (`installAdminCommand`), not
+  with the dispatcher.
+- Two assertions guard the single-owner rule. Each names its fix:
+  - `programs.claude-code` also installs `bin/claude`: set
+    `programs.claude-code.package = null` (keeps its settings/MCP management,
+    no binary) or `programs.shmulcode.claude.enable = false`.
+  - `home.file` targets `.local/bin/claude` (a hand-written shim): remove the
+    shim or set `programs.shmulcode.claude.enable = false`. The target is
+    normalised first (`./.local/bin/claude` and `.local//bin/claude` match).
+    A `recursive = true` entry targeting `.local/bin` also fails, whatever
+    its contents: it can carry `claude`, and the module never reads a source
+    at evaluation time. Link the other files individually instead.
+- What the assertions cannot see (check these by hand):
+  - a non-recursive `home.file.".local/bin"` with a directory `source` (a
+    symlink of the whole directory; telling a directory from a file would
+    mean reading the source at evaluation time);
+  - a `claude` shim in any other `home.sessionPath` directory (for example
+    `~/bin/claude`) or written outside Home Manager;
+  - a `home.packages` entry that ships `bin/claude` (for example
+    `pkgs.claude-code`). This one fails loudly at build time as a `buildEnv`
+    collision on `bin/claude`; the fix is to remove that package (the
+    dispatcher already passes everything else through to the real binary) or
+    to set `programs.shmulcode.claude.enable = false`.
+- A provider that is not `enable`d is still routable by `claude --provider <id>`
+  through `${XDG_CONFIG_HOME:-$HOME/.config}/<command>/env` (its engine gets
+  the registry env, `common.settings` and the pack args only; never
+  `common.models.default`, Phase 20 D-25), but `--model auto`
+  skips it.
+- The native (anthropic) engine receives pack args and `--settings`, but not
+  `common.models.default`.
+- A duplicate `--mcp-config` is not de-duplicated: remove any hand-wired
+  `--mcp-config` entry for a server a pack already supplies (the hosts config
+  has one to remove at cutover).
+
 ## Rolling back
 
 ```bash
