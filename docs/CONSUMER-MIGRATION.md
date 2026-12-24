@@ -143,7 +143,9 @@ unchanged, with no pack args and no `--settings`: plain `claude`, and
     dispatcher already passes everything else through to the real binary) or
     to set `programs.shmulcode.claude.enable = false`.
 - A provider that is not `enable`d is still routable by `claude --provider <id>`
-  through `${XDG_CONFIG_HOME:-$HOME/.config}/<command>/env`, but `--model auto`
+  through `${XDG_CONFIG_HOME:-$HOME/.config}/<command>/env` (its engine gets
+  the registry env, `common.settings` and the pack args only; never
+  `common.models.default`, Phase 20 D-25), but `--model auto`
   skips it.
 - The native (anthropic) engine receives pack args and `--settings`, but not
   `common.models.default`.

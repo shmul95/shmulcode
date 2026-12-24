@@ -213,6 +213,10 @@ let
     ++ lib.optionals (cfg.shmulsidian.mcpConfig && (options.programs ? shmulsidian) && config.programs.shmulsidian.enable && config.programs.shmulsidian.mcpConfigFile != null)
       [ "--mcp-config" "${config.programs.shmulsidian.mcpConfigFile}" ];
   engineArgs = id: i: i.extraArgs ++ settingsArgs id i ++ packArgs;
+  commonSettingsArgs = id: lib.optionals (cfg.common.settings != { }) [
+    "--settings"
+    "${pkgs.writeText "shmulcode-${id}-settings.json" (builtins.toJSON cfg.common.settings)}"
+  ];
   blankInstance = { extraArgs = [ ]; settings = { }; models = lib.genAttrs modelSlots (_: null); };
 
   # D-24: the native engine only carries a `model` when the user pinned one for
@@ -265,7 +269,10 @@ let
         inherit pkgs;
         name = p.command;
         extraEnv = engineEnv.ofRegistryEntry p;
-        extraArgs = engineArgs id blankInstance;
+        # D-25 (WR-06): common settings only (no registry/provider settings,
+        # no `model` from common.models.default, which may name another
+        # provider's model), plus pack args.
+        extraArgs = commonSettingsArgs id ++ packArgs;
         claudePackage = cfg.claudeCodePackage;
         description = "${p.command} — engine for ${id} (shmulcode)";
       })

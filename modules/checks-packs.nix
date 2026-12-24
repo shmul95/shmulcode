@@ -254,7 +254,11 @@
         { name = "T9 native: common.models.default does not change the engine"; ok = engineText nativeWithCommonModel "anthropic" == engineText nativeWithoutModel "anthropic"; }
         { name = "T9 native: settings file exists (control)"; ok = lib.hasInfix "--settings" (engineText nativeWithoutModel "anthropic"); }
         { name = "T9 native: explicit providers.anthropic.models.default changes it"; ok = engineText nativeExplicitModel "anthropic" != engineText nativeWithoutModel "anthropic"; }
-        { name = "T9 gateway engine does take common.models.default (control)"; ok = engineText nativeWithCommonModel "zai" != engineText nativeWithoutModel "zai"; }
+        # D-25 (WR-06): a non-enabled registry engine gets common settings only;
+        # common.models.default (possibly another provider's model) never reaches it.
+        { name = "T9 non-enabled engine: common.models.default does not change it (D-25)"; ok = engineText nativeWithCommonModel "zai" == engineText nativeWithoutModel "zai"; }
+        { name = "T9 non-enabled engine: common settings reach it (control)"; ok = engineText nativeWithoutModel "zai" != engineText (mkHome [ ]) "zai" && lib.hasInfix "--settings" (engineText nativeWithoutModel "zai"); }
+        { name = "T9 non-enabled engine: no settings file without common settings"; ok = !(lib.hasInfix "--settings" (engineText (mkHome [ ]) "zai")); }
       ];
 
       failures = map (t: t.name) (builtins.filter (t: !t.ok) tests);
