@@ -479,7 +479,7 @@ assert _credsSafe;
 assert _tableSafe;
 pkgs.symlinkJoin {
   name = "shmulcode";
-  paths = [ app ];
+  paths = [ app (import ./completions.nix { inherit pkgs listing; }) ];
   meta = {
     description = "shmulcode — env-file resolution and instance diagnostics";
     mainProgram = "shmulcode";

@@ -1,0 +1,57 @@
+#compdef claude
+# zsh completion for `claude --model` / `claude --provider` (shmulcode).
+#
+# Generated at build time from the same listing data as `shmulcode models
+# --json`; static word lists, no process at TAB time. Everything that is not a
+# --model/--provider value is delegated to _default. Honest limit: once this
+# file autoloads as _claude, an earlier same-named function cannot be reached,
+# and claude itself ships no completion, so _default is the delegation target.
+local flag="" prov="" w i
+local -a providers subs all_models cand
+providers=(@PROVIDERS@)
+subs=(@SUBCOMMANDS@)
+all_models=(@ALL_MODELS@)
+
+if (( CURRENT > 2 )) && (( ${subs[(Ie)${words[2]}]} )); then
+  _default
+  return
+fi
+for w in "${(@)words[2,CURRENT-1]}"; do
+  if [[ $w == -- ]]; then
+    _default
+    return
+  fi
+done
+
+if [[ $words[CURRENT] == --model=* ]]; then
+  compset -P '--model='
+  flag=--model
+elif [[ $words[CURRENT] == --provider=* ]]; then
+  compset -P '--provider='
+  flag=--provider
+else
+  flag=$words[CURRENT-1]
+fi
+
+case $flag in
+  --provider)
+    compadd -a providers
+    ;;
+  --model)
+    for (( i = 2; i < CURRENT; i++ )); do
+      if [[ $words[i] == --provider ]] && (( i + 1 < CURRENT )); then
+        prov=$words[i+1]
+      elif [[ $words[i] == --provider=* ]]; then
+        prov=${words[i]#--provider=}
+      fi
+    done
+    case $prov in
+@PROVIDER_CASES@
+      *) cand=("${(@)all_models}") ;;
+    esac
+    compadd -a cand
+    ;;
+  *)
+    _default
+    ;;
+esac
