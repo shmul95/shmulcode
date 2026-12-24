@@ -37,6 +37,8 @@ let topConfig = config; in
           enable = true;
           keyFile = "\${XDG_RUNTIME_DIR}/shmulcode-check/z";
           models.opus = "glm-5.1";
+          # WR-04: an id only the HM table has, so the completion assertion can fail.
+          extraModels = [ "glm-hm-only-9" ];
           package = stub;
         };
       }];

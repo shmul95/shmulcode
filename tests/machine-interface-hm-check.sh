@@ -127,7 +127,20 @@ pass "no key value, key path or temp dir in any output"
 bf="$HM_ADMIN/share/bash-completion/completions/claude"
 [ -f "$bf" ] || fail "HM package lacks the bash completion"
 [ -f "$HM_ADMIN/share/zsh/site-functions/_claude" ] || fail "HM package lacks the zsh completion"
-out="$(bash -c 'set -u; compopt() { :; }; . "$1"; COMP_WORDS=(claude --model ""); COMP_CWORD=2; _shmulcode_claude_complete claude "" --model; printf "%s\n" "${COMPREPLY[@]}"' _ "$bf")"
-grep -qx 'glm-5.1' <<<"$out" || fail "HM completion --model list lacks glm-5.1"
-pass "completion files shipped; --model list carries glm-5.1"
+model_words() { # $1 bash completion file, rest = COMP_WORDS (cursor on the last, empty word)
+  bash -c 'set -u; compopt() { :; }; f="$1"; shift; . "$f"; COMP_WORDS=("$@"); COMP_CWORD=$(( $# - 1 )); _shmulcode_claude_complete claude "" "${COMP_WORDS[COMP_CWORD-1]}"; printf "%s\n" ${COMPREPLY[@]+"${COMPREPLY[@]}"}' _ "$@"
+}
+ff="$FLAKE_ADMIN/share/bash-completion/completions/claude"
+[ -f "$ff" ] || fail "flake package lacks the bash completion"
+# WR-04: glm-hm-only-9 exists only in the HM table (extraModels); glm-5.1 is in
+# the base catalog too, so it cannot tell the two builds apart.
+out="$(model_words "$bf" claude --model "")"
+grep -qx 'glm-hm-only-9' <<<"$out" || fail "HM completion --model list lacks the HM-only id glm-hm-only-9"
+out="$(model_words "$ff" claude --model "")"
+[ -n "$out" ] || fail "flake completion --model list is empty"
+if grep -qx 'glm-hm-only-9' <<<"$out"; then fail "flake completion carries the HM-only id"; fi
+out="$(model_words "$bf" claude --provider zai --model "")"
+grep -qx 'glm-hm-only-9' <<<"$out" || fail "HM completion --provider zai --model lacks glm-hm-only-9"
+grep -qx 'opus' <<<"$out" || fail "HM completion --provider zai --model lacks the opus slot"
+pass "completion files shipped; --model list carries the HM-only id, the flake list does not"
 echo "ok - machine-interface-hm: all checks passed"
