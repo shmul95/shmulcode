@@ -239,6 +239,16 @@ shmulcode's `nixpkgs`; its module is imported through `packModules`):
 `allowUnfreePredicate` matching only `claude-code`, so consumers do not have to
 set `allowUnfree = true` anywhere.
 
+## Machine interface
+
+```bash
+shmulcode models --json                       # providers, tiers, model ids (one JSON line)
+shmulcode resolve --model <id> --json         # the launch decision, never execs
+```
+
+Records are versioned (`"v": 1`). `resolve` exits 0, or the frozen codes 64, 65, 66 and 78.
+See [docs/MACHINE-INTERFACE.md](docs/MACHINE-INTERFACE.md).
+
 ## Diagnostics
 
 ```bash
