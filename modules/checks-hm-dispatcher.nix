@@ -32,7 +32,10 @@
         };
       };
 
-      zaiKeyFile = "/build/fixture-zai.env";
+      # WR-05: no sandbox-specific path. The baked keyFile names a variable the
+      # engine and the dispatcher expand at runtime (like UNREADABLE_ROOT in
+      # checks.nix), so the fixture lives under $work wherever the build runs.
+      zaiKeyFile = "\${HMD_FIXTURE_ROOT}/fixture-zai.env";
       canary = "HMD-CANARY-zai-key";
 
       home = inputs.home-manager.lib.homeManagerConfiguration {
@@ -78,9 +81,12 @@
           REC=${recorder}/bin/claude
           REA=${reaMcp}; SM=${smMcp}
 
-          # The fixture key file lives at the exact baked path (sandbox /build).
-          printf 'export ZAI_API_KEY=${canary}\n' > ${zaiKeyFile}
-          chmod 600 ${zaiKeyFile}
+          # The fixture key file lives at the baked path ''${HMD_FIXTURE_ROOT}/...,
+          # expanded at runtime; run_t passes HMD_FIXTURE_ROOT through env -i via AMB.
+          HMD_FIXTURE_ROOT="$work/fixture"
+          mkdir -p "$HMD_FIXTURE_ROOT"
+          printf 'export ZAI_API_KEY=${canary}\n' > "$HMD_FIXTURE_ROOT/fixture-zai.env"
+          chmod 600 "$HMD_FIXTURE_ROOT/fixture-zai.env"
 
           # nth index (0-based) of the first argv token equal to $2 at or after $3.
           idx() {
@@ -113,7 +119,7 @@
           }
 
           setup_cfg
-          AMB=(); STDIN="$work/empty.in"
+          AMB=( HMD_FIXTURE_ROOT="$HMD_FIXTURE_ROOT" ); STDIN="$work/empty.in"
 
           # ---- 1. passthrough with packs on: zero diff vs the direct stub (D-04) ----
           run_t "$REC" p-direct -- -p hi
