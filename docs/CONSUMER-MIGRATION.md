@@ -100,9 +100,16 @@ proves the module's build-time path is in effect and XDG is not being used.
 
 From Phase 20 the Home Manager module is the single owner of `bin/claude`. With
 the module imported, `programs.shmulcode.claude.enable` (default `true`)
-installs the dispatcher as `claude`; routed launches (`--provider`,
-`--model <id>`, `--model auto`) go to a per-provider engine and everything else
-is passed through to the real binary unchanged.
+installs the dispatcher as `claude`. Routed launches go to a per-provider
+engine and receive the pack args (rea/shmulsidian `--mcp-config`) and
+`--settings`: `--provider <id>` (including `--provider anthropic`),
+`--model <foreign id>` (a non-Claude model id that resolves to a provider) and
+`--model auto`. Everything else is passed through to the real binary
+unchanged, with no pack args and no `--settings`: plain `claude`, and
+`claude --model <native alias or claude-*>` without `--provider` (for example
+`claude --model opus`; locked dispatcher decision table, Phase 19 D-15, see
+[DISPATCHER.md](DISPATCHER.md)). To get the pack args on the subscription, use
+`claude --provider anthropic [--model opus]`.
 
 - `programs.shmulcode.claude.package` is the dispatcher the module built; it is
   read-only in practice. A consumer that must reference it from another module

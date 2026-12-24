@@ -125,6 +125,21 @@
           [ ! -s "$work/p-disp.err" ] || fail "passthrough: stderr not empty"
           echo "ok - passthrough zero-diff with packs enabled"
 
+          # ---- 1b. --model <native alias> without --provider is passthrough (Phase 19 D-15) ----
+          # Pinned deliberately (WR-04): no native engine, no pack args, no
+          # --settings; `--provider anthropic` (test 3) is the way to get them.
+          run_t "$REC" mo-direct -- --model opus hi
+          run_t "$DISP" mo-disp -- --model opus hi
+          [ "$(cat "$work/mo-disp.rc")" = 0 ] || fail "--model opus: rc $(cat "$work/mo-disp.rc")"
+          [ "$(tr '\0' '|' < "$work/mo-disp.rec/argv")" = "--model|opus|hi|" ] || fail "--model opus: argv is not exactly --model opus hi"
+          cmp -s "$work/mo-direct.rec/argv" "$work/mo-disp.rec/argv" || fail "--model opus: argv differs from direct"
+          cmp -s "$work/mo-direct.rec/env" "$work/mo-disp.rec/env" || fail "--model opus: env differs from direct"
+          [ "$(count "$work/mo-disp.rec/argv" --mcp-config)" = 0 ] || fail "--model opus: pack --mcp-config on passthrough"
+          [ "$(count "$work/mo-disp.rec/argv" --settings)" = 0 ] || fail "--model opus: --settings on passthrough"
+          ! envhas "$work/mo-disp.rec" SHMULCODE_PROVIDER || fail "--model opus: went through an engine"
+          [ ! -s "$work/mo-disp.err" ] || fail "--model opus: stderr not empty"
+          echo "ok - --model opus without --provider is untouched passthrough (no pack args)"
+
           # ---- 2. --provider zai: pack args in order ----
           run_t "$DISP" zai -- --provider zai hi
           [ "$(cat "$work/zai.rc")" = 0 ] || fail "zai: rc $(cat "$work/zai.rc")"
