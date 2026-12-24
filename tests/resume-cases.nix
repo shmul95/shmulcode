@@ -38,6 +38,18 @@ rec {
     { argv = [ "--remote-control" ]; want = "new|||0|1"; }
     { argv = [ "-p" "hi" "--" "-c" "--session-id" u2 ]; want = "new|||0|0"; }
     { argv = [ "--" "-r" u1 ]; want = "new|||0|0"; }
+    # WR-01: bundled/attached short flags and option arity (args.sh inventory).
+    { argv = [ "-cp" "hi" ]; want = "continue|||0|0"; }
+    { argv = [ "-pc" ]; want = "continue|||0|0"; }
+    { argv = [ "-r${u1}" ]; want = "resume|${u1}||0|0"; }
+    { argv = [ "-cr" u1 ]; want = "resume|${u1}||0|0"; }
+    { argv = [ "-wfeat" ]; want = "new|||0|1"; }
+    { argv = [ "-x" ]; want = "new|||0|1"; }
+    { argv = [ "-cx" ]; want = "continue|||0|1"; }
+    { argv = [ "--append-system-prompt" "-c" ]; want = "new|||0|0"; }
+    { argv = [ "-n" "-c" ]; want = "new|||0|0"; }
+    { argv = [ "--debug" "api" "-c" ]; want = "continue|||0|0"; }
+    { argv = [ "--add-dir" "a" "b" "-c" ]; want = "continue|||0|0"; }
   ];
 
   # cwd -> slug (every non-[A-Za-z0-9] char becomes "-").

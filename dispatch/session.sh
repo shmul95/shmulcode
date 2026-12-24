@@ -1,4 +1,4 @@
-# shellcheck shell=bash disable=SC2034
+# shellcheck shell=bash disable=SC2034,SC2154
 # dispatch/session.sh — resume guard helpers for the `claude` dispatcher
 # (RES-01..03, D-27..D-30, D-40, D-41). Sourced, never executed; deliberately
 # has no `set -e` and never reads stdin. Every failure is fail-open: no record,
@@ -11,6 +11,9 @@
 #
 # The -c lookup lists NAMES and compares MTIMES in the claude project dir; a
 # transcript is never opened.
+#
+# The option-arity arrays (shmulcode_args_*_flags) come from dispatch/args.sh,
+# which the caller sources first (hence SC2154 above); absent = all boolean.
 #
 # Outputs (globals): SHMULCODE_SESS_MODE (new|continue|resume), _TARGET,
 # _EXPLICIT, _FORK, _NOINJECT (analyze); _ID, _PROVIDER, _MODEL, _FOUND (lookup).
@@ -81,10 +84,44 @@ shmulcode_session_analyze() {
 	SHMULCODE_SESS_EXPLICIT=""
 	SHMULCODE_SESS_FORK=0
 	SHMULCODE_SESS_NOINJECT=0
-	local t v
+	local t v c rest
 	while [[ $# -gt 0 ]]; do
 		t="$1"
 		shift
+		# WR-01: commander accepts bundled and attached short flags. `-cp`
+		# is `-c -p`; `-r<uuid>`, `-d<f>`, `-w<n>`, `-n<n>` carry the value
+		# in the same token. Known shorts (claude --help): boolean c p v h,
+		# required n, optional r d w. An unknown letter is a claude usage
+		# error; never inject a session id next to it.
+		if [[ "$t" == -[!-]* ]]; then
+			c="${t:1:1}"
+			rest="${t:2}"
+			case "$c" in
+			r | w | n | d)
+				# Value in the same token; a bare flag is handled below.
+				if [[ -n "$rest" ]]; then
+					if [[ "$c" == r ]]; then
+						SHMULCODE_SESS_MODE="resume"
+						SHMULCODE_SESS_TARGET=""
+						[[ "$rest" =~ $shmulcode_session_uuid_re ]] && SHMULCODE_SESS_TARGET="$rest"
+					elif [[ "$c" == w ]]; then
+						SHMULCODE_SESS_NOINJECT=1
+					fi
+					continue
+				fi
+				;;
+			c | p | v | h)
+				if [[ -n "$rest" ]]; then
+					set -- "-$rest" "$@"
+					t="-$c"
+				fi
+				;;
+			*)
+				SHMULCODE_SESS_NOINJECT=1
+				continue
+				;;
+			esac
+		fi
 		case "$t" in
 		--) return 0 ;;
 		-c | --continue)
@@ -130,8 +167,34 @@ shmulcode_session_analyze() {
 			;;
 		*) ;;
 		esac
+		# WR-01: skip option values by arity, with the inventory args.sh
+		# already holds (sourced first by the dispatcher; when absent every
+		# option counts as boolean), so `--append-system-prompt -c` is not a
+		# continue. -r/--resume/--session-id consumed their value above.
+		case "$t" in
+		-r | --resume | --session-id) ;;
+		*)
+			if shmulcode_session_in "$t" ${shmulcode_args_value_flags[@]+"${shmulcode_args_value_flags[@]}"}; then
+				if [[ $# -ge 1 && "$1" != "--" ]]; then shift; fi
+			elif shmulcode_session_in "$t" ${shmulcode_args_optional_flags[@]+"${shmulcode_args_optional_flags[@]}"}; then
+				if [[ $# -ge 1 && "$1" != -* ]]; then shift; fi
+			elif shmulcode_session_in "$t" ${shmulcode_args_variadic_flags[@]+"${shmulcode_args_variadic_flags[@]}"}; then
+				while [[ $# -ge 1 && "$1" != -* ]]; do shift; done
+			fi
+			;;
+		esac
 	done
 	return 0
+}
+
+# True when $1 equals one of the remaining arguments.
+shmulcode_session_in() {
+	local n="$1" e
+	shift
+	for e in "$@"; do
+		[[ "$e" == "$n" ]] && return 0
+	done
+	return 1
 }
 
 # The claude project-dir slug of a directory: every non-alphanumeric -> "-".

@@ -113,6 +113,11 @@
         expect = { argv = [ "--model" "opus" "--session-id" "<SID>" "-p" "hi" ]; env = zaiEnv; }; }
       { name = "model-eq-form"; args = [ "--model=glm-5.4" "--verbose" ];
         expect = { argv = [ "--model" "glm-5.4" "--session-id" "<SID>" "--verbose" ]; env = zaiEnv; }; }
+      # WR-01: a bundled continue (-cp) must not get an injected --session-id.
+      { name = "bundled-continue-no-session-id"; args = [ "--provider" "zai" "-cp" "hi" ]; stderr_lines = 0;
+        expect = { argv = [ "--model" "glm-5.4" "-cp" "hi" ]; env = zaiEnv; }; }
+      { name = "attached-resume-no-session-id"; args = [ "--provider" "zai" "-r11111111-1111-4111-8111-111111111111" ];
+        expect = { argv = [ "--model" "glm-5.4" "-r11111111-1111-4111-8111-111111111111" ]; env = zaiEnv; }; }
       { name = "subcommand-no-model"; args = [ "--provider" "zai" "mcp" "list" ];
         expect = { argv = [ "mcp" "list" ]; env = zaiEnv; }; }
       {

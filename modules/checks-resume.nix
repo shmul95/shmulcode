@@ -35,6 +35,10 @@
           shellcheck -s bash ${../dispatch/session.sh}
           echo "ok - shellcheck session.sh"
 
+          # args.sh first, as the dispatcher does: the analyzer reads its
+          # option-arity inventory (WR-01).
+          # shellcheck source=/dev/null
+          . ${../dispatch/args.sh}
           # shellcheck source=/dev/null
           . ${../dispatch/session.sh}
           U1=${cases.u1}; U2=${cases.u2}
