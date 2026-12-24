@@ -66,6 +66,12 @@ run_mutant m5 "subcommand detection disabled" '.#checks.x86_64-linux.resolver-co
 run_mutant m4 "keyFile not expanded" '.#checks.x86_64-linux.launcher-xdg' lib/mk-launcher.nix 's/resolver\.expandXdgRuntime keyFile/keyFile/'
 run_mutant m6 "MANTLE routing var not unset" '.#checks.x86_64-linux.engines-hygiene' lib/hygiene.nix 's/"CLAUDE_CODE_USE_MANTLE"/"CLAUDE_CODE_USE_MANTLX"/'
 run_mutant m7 "env not rebuilt (bash PWD/SHLVL leak)" '.#checks.x86_64-linux.dispatcher-passthrough' lib/exact-env.nix 's/env -i --/env --/g'
+run_mutant m8 "SHMULCODE_PROVIDER overlay renamed" '.#checks.x86_64-linux.dispatcher-routed' lib/mk-dispatcher.nix 's/SHMULCODE_PROVIDER="\$provider"/SHMULCODE_PROVIDERX="\$provider"/'
+# m9: the plan's plain-exec mutant (shmulcode_exec -> exec in lib/mk-alias.nix) is an
+# EQUIVALENT mutant: aliases always route through an engine, and the engine's own bash
+# exec renormalises PWD/SHLVL/_ identically for both paths, so no recorded byte can differ.
+# m9 therefore drops the alias argument forwarding, which parity must detect.
+run_mutant m9 "alias drops forwarded args" '.#checks.x86_64-linux.dispatcher-parity' lib/mk-alias.nix 's/--provider \$\{lib\.escapeShellArg provider\} "\$@"/--provider \${lib.escapeShellArg provider}/'
 }
 
 phase=collect
