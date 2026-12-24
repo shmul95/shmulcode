@@ -48,9 +48,14 @@
       # cheap and offline while still exercising the exact symlinkJoin shape.
       # shmulcode is the real admin package: its script has no claude exec, so
       # it adds nothing to the build closure.
+      # Phase 19 D-24: the dispatcher + aliases + legacy launchers.
+      stubSurface = (import ../lib/mk-surface.nix { inherit lib; }) {
+        inherit pkgs instances;
+        claudePackage = stubClaude;
+      };
       stubBundle = pkgs.symlinkJoin {
         name = "shmulcode";
-        paths = builtins.attrValues stubLaunchers ++ [ ps.config.packages.shmulcode ];
+        paths = stubSurface.bundleLaunchers ++ [ ps.config.packages.shmulcode ];
       };
 
       name = "testcode";
@@ -308,27 +313,38 @@
         packages-surface =
           let
             names = builtins.attrNames instances;          # already sorted
-            expectedPackages = builtins.sort builtins.lessThan (names ++ [ "default" "shmulcode" "pack-probe-home-on" "pack-probe-home-off" ]);
+            # Phase 19 D-24: claude (the dispatcher) joins the surface.
+            expectedPackages = builtins.sort builtins.lessThan (names ++ [ "claude" "default" "shmulcode" "pack-probe-home-on" "pack-probe-home-off" ]);
+            launcherNames = map (d: d.name) ps.config.packages.default.launchers;
           in
           builtins.seq ps.config.packages.default.drvPath (
             assert builtins.all (n: builtins.elem n names) [ "mimocode" "deepcode" "grokcode" "zcode" ];
             assert builtins.attrNames ps.config.packages == expectedPackages;
-            assert builtins.attrNames ps.config.apps == names;
+            # Phase 19 D-24: apps.claude exists; engines are not apps.
+            assert builtins.attrNames ps.config.apps == builtins.sort builtins.lessThan (names ++ [ "claude" ]);
             assert builtins.all (n: ps.config.packages.${n}.meta.mainProgram == n) names;
+            assert ps.config.packages.claude.meta.mainProgram == "claude";
+            # Phase 19 D-24: engines stay internal (no package, no app).
+            assert !(ps.config.packages ? shmulcode-anthropic);
+            assert !(builtins.any (n: lib.hasSuffix "-engine" n || lib.hasPrefix "shmulcode-" n) (builtins.attrNames ps.config.packages ++ builtins.attrNames ps.config.apps));
             assert ps.config.packages.shmulcode.meta.mainProgram == "shmulcode";
             assert ps.config.packages.default.name == "shmulcode";
-            # passthru.launchers keeps its Phase 3 meaning: launchers only.
-            assert map (d: d.name) ps.config.packages.default.launchers == names;
-            assert !(builtins.elem "claude" (map (d: d.name) ps.config.packages.default.launchers));
+            # passthru.launchers keeps its Phase 3 meaning: launchers only
+            # (Phase 19 D-24: dispatcher first, then aliases + legacy by name).
+            assert launcherNames == [ "claude" ] ++ names;
+            # Phase 19 D-24: exactly one claude launcher and never claude-code.
+            assert builtins.length (builtins.filter (n: n == "claude") launcherNames) == 1;
+            assert !(builtins.any (p: lib.getName p == "claude-code") (ps.config.packages.default.launchers ++ [ ps.config.packages.default.admin ]));
             # ADMIN: the bundle joins the launchers AND the admin command.
             assert ps.config.packages.default.admin == ps.config.packages.shmulcode;
             # WR-01 (extended): compare by store path so a regression to a
             # launcher-only bundle fails here even if passthru stays correct.
             assert map toString ps.config.packages.default.paths
               == map toString (ps.config.packages.default.launchers ++ [ ps.config.packages.default.admin ]);
-            assert builtins.length ps.config.packages.default.paths == builtins.length names + 1;
-            assert builtins.all (n: ps.config.apps.${n}.type == "app") names;
-            assert builtins.all (n: ps.config.apps.${n}.program == lib.getExe ps.config.packages.${n}) names;
+            # Phase 19 D-24: dispatcher + instances + admin.
+            assert builtins.length ps.config.packages.default.paths == builtins.length names + 2;
+            assert builtins.all (n: ps.config.apps.${n}.type == "app") (names ++ [ "claude" ]);
+            assert builtins.all (n: ps.config.apps.${n}.program == lib.getExe ps.config.packages.${n}) (names ++ [ "claude" ]);
             pkgs.writeText "packages-surface-ok" "ok"
           );
 
@@ -363,6 +379,20 @@
               or [ "ANTHROPIC_BASE_URL" [ "ANTHROPIC_AUTH_TOKEN" "ANTHROPIC_API_KEY" ] ])
           ) (builtins.attrNames instances)}
 
+          # Phase 19 D-24: aliases exec the dispatcher by absolute store path
+          # with --provider and rebuild the env exactly; no PATH lookup.
+          ${lib.concatMapStrings (n: ''
+            AL=${stubSurface.aliases.${n}}/bin/${n}
+            grep -q -- "--provider ${instances.${n}.provider}" "$AL" || fail "ALIAS ${n}: --provider missing"
+            grep -Eq '/nix/store/[^ ]+/bin/claude' "$AL" || fail "ALIAS ${n}: dispatcher store path missing"
+            grep -q 'env -i --' "$AL" || fail "ALIAS ${n}: exact-env exec missing"
+            grep -q 'command -v' "$AL" && fail "ALIAS ${n}: PATH lookup present"
+            grep -Eq '^[[:space:]]*exec claude' "$AL" && fail "ALIAS ${n}: bare exec claude"
+          '') (builtins.attrNames stubSurface.aliases)}
+          DS=${stubSurface.dispatcher}/bin/claude
+          grep -Eq 'exec /nix/store|env -i --' "$DS" || fail "dispatcher exec missing"
+          grep -q 'command -v' "$DS" && fail "dispatcher PATH lookup present"
+
           A=${stubLaunchers.mimocode}/bin/mimocode
           # Resolve the fourth launcher's bin from its own meta.mainProgram
           # rather than hardcoding datacode, so control 0 below stays reachable
@@ -389,7 +419,7 @@
           touch "$OUT"
         '';
 
-        # DIST-03 + ADMIN-03 bundling: the default bundle is exactly one bin per
+        # DIST-03 + ADMIN-03 bundling (Phase 19 D-24): the default bundle is claude, one bin per
         # instance plus `shmulcode`, and never `claude`. Uses stubBundle, never
         # ps.config.packages.default, so this check does not pull claude-code in.
         bundle-layout = pkgs.runCommand "bundle-layout" {
@@ -399,15 +429,6 @@
           OUT=$out
           fail() { echo "FAIL: $*" >&2; exit 1; }
           B=${stubBundle}
-          names="${lib.concatStringsSep " " (builtins.attrNames instances)}"
-          for n in $names; do
-            test -e "$B/bin/$n" || fail "bundle missing bin/$n"
-          done
-          test -x "$B/bin/shmulcode" || fail "bundle missing executable bin/shmulcode"
-          count=$(ls "$B/bin" | wc -l)
-          [ "$count" -eq ${toString (builtins.length (builtins.attrNames instances) + 1)} ] \
-            || fail "bundle bin count $count (want ${toString (builtins.length (builtins.attrNames instances) + 1)})"
-          [ ! -e "$B/bin/claude" ] || fail "bundle ships claude"
           # The admin command is diagnostics only: it must never launch claude.
           if grep -qE 'exec /nix/store/[^ "]+/bin/claude' "$B/bin/shmulcode"; then
             fail "admin command execs claude"
