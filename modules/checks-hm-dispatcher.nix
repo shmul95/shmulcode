@@ -225,7 +225,11 @@
 
           # ---- 7. leak scan: canary never in outputs or store paths ----
           if grep -aq -- ${esc canary} "$work"/*.out "$work"/*.err; then fail "canary reached stdout/stderr"; fi
-          if grep -rIlF -- ${esc canary} ${leakPaths} | grep -q .; then fail "canary found in a store path"; fi
+          # grep exit 2 (missing/unreadable path) must fail, not read as clean.
+          leak_rc=0
+          leak_hits=$(grep -rIlF -- ${esc canary} ${leakPaths}) || leak_rc=$?
+          [ "$leak_rc" -le 1 ] || fail "leak scan: grep error (exit $leak_rc)"
+          [ -z "$leak_hits" ] || fail "canary found in a store path"
           # Positive control: the scanner finds a planted canary.
           printf '%s\n' ${esc canary} > "$work/planted.txt"
           grep -qF -- ${esc canary} "$work/planted.txt" || fail "leak scanner broken"
