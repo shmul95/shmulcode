@@ -475,8 +475,13 @@ in
       type = lib.types.bool;
       default = true;
       description = ''
-        Master switch for the shmulcode Home Manager module. It is inert until
-        at least one `programs.shmulcode.providers.<id>.enable` is true.
+        Master switch for the shmulcode Home Manager module. It is not inert
+        with zero providers: when true it installs the `claude` dispatcher
+        (unless `claude.enable = false`), the `shmulcode` admin command with
+        its shell completions (`installAdminCommand`) and the usage tools
+        (`usage.enable`), all on by default. It also asserts that nothing else
+        claims bin/claude (`programs.claude-code` with a package, a
+        `.local/bin/claude` home.file). See docs/CONSUMER-MIGRATION.md.
       '';
     };
 
@@ -618,8 +623,11 @@ in
             type = lib.types.bool;
             default = false;
             description = ''
-              Install this instance's launcher. Enabling is explicit; a
-              built-in name existing here never installs anything by itself.
+              Enable this provider. A registry id installs its command as an
+              alias for `claude --provider <id>` (its launcher becomes the
+              dispatcher's engine and is never installed itself); an ad-hoc id
+              installs a standalone launcher. Enabling is explicit; a built-in
+              name existing here never installs anything by itself.
             '';
           };
 
