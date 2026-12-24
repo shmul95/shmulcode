@@ -54,6 +54,13 @@ let
       (k: v: "export ${lib.escapeShellArg k}=${lib.escapeShellArg v}")
       extraEnv);
 
+  # D-09/D-32: an unset or empty XDG_RUNTIME_DIR must not collapse baked
+  # runtime paths; fall back to /run/user/<uid>. Not exported.
+  needXrd = resolver.usesXdgRuntime envFile || resolver.usesXdgRuntime keyFile;
+  xrdSetup = lib.optionalString needXrd ''
+    __xrd="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+  '';
+
   resolution = resolver.mkResolution {
     # Bare tokens: the template supplies the surrounding double quotes.
     # Passing "\"${name}\"" here renders `echo ""name": …` → SC2140 build failure.
@@ -78,6 +85,7 @@ pkgs.writeShellApplication {
     set +x
     set +v
 
+    ${xrdSetup}
     ${lib.optionalString (!skipEnvFile) ''
     # ---- 1. resolve (override > baked > XDG/HOME) ----
     ${resolution}
@@ -174,7 +182,7 @@ pkgs.writeShellApplication {
     # Never traced, never echoed. Accepts a raw key or a `[export ]VAR=key`
     # line (optionally quoted) so an old env file keeps working as a key file.
     set +u
-    key_file="${keyFile}"
+    key_file="${resolver.expandXdgRuntime keyFile}"
     set -u
     if [ ! -r "$key_file" ]; then
       echo "${name}: key file not found or not readable: $key_file" >&2
