@@ -11,6 +11,7 @@
     let
       reg = import ../lib/providers.nix { inherit lib; };
       cases = import ../tests/resolver-cases.nix;
+      mc = import ../tests/message-contains.nix;
 
       tableData = import ../lib/provider-table.nix { inherit lib; registry = reg; };
       tableFile = pkgs.writeText "shmulcode-provider-table.json" (builtins.toJSON tableData);
@@ -31,6 +32,7 @@
           set -euo pipefail
           OUT=$out
           fail() { echo "FAIL: $*" >&2; exit 1; }
+          ${mc.selfTest}
           pass() { echo "ok - $*"; }
           TABLE=${tableFile}
           SYNTH=${synthTableFile}
@@ -90,15 +92,13 @@
                  message: (if $msg == "" then null else $msg end),
                  passthrough: $pt, code: $rc }')
             want=$(jq -c '.expect' <<<"''${c}")
-            jq -en --argjson got "''${got}" --argjson want "''${want}" '
+            jq -en --argjson got "''${got}" --argjson want "''${want}" '${mc.jqDef}
               ($want.error.code // 0) == $got.code
               and ($want.model // null) == $got.model
               and ($want.provider // null) == $got.provider
               and ($want.passthrough // []) == $got.passthrough
               and (($want.error // null) == null
-                   or ([$want.error.message_contains[]
-                        | select(($got.message // "") | contains(.))]
-                       | length == ($want.error.message_contains | length)))
+                   or msg_has_all($got.message; $want.error.message_contains))
             ' >/dev/null || fail "argv case ''${name}: got ''${got}"
             i=$((i + 1))
           done
@@ -114,13 +114,11 @@
             jq -en --argjson rec "''${rec}" '
               [$rec.message, $rec.warning] | map(select(. != null) | test("[\r\n]")) | any | not
             ' >/dev/null || fail "$(jq -r '.name' <<<"''${c}"): message/warning spans lines: ''${rec}"
-            jq -en --argjson rec "''${rec}" --argjson want "$(jq -c '.expect' <<<"''${c}")" '
+            jq -en --argjson rec "''${rec}" --argjson want "$(jq -c '.expect' <<<"''${c}")" '${mc.jqDef}
               if $want.ok == true
               then $rec == $want.record
               else ($rec.ok == false) and ($rec.code == $want.code)
-                   and ([$want.message_contains[]
-                        | select(($rec.message // "") | contains(.))]
-                       | length == ($want.message_contains | length))
+                   and msg_has_all($rec.message; $want.message_contains)
               end
             ' >/dev/null || fail "$(jq -r '.name' <<<"''${c}"): got ''${rec}"
           }

@@ -12,6 +12,7 @@
       reg = import ../lib/providers.nix { inherit lib; };
       resolverCases = import ../tests/resolver-cases.nix;
       cases = import ../tests/auto-cases.nix;
+      mc = import ../tests/message-contains.nix;
 
       registries = {
         real = reg;
@@ -44,6 +45,7 @@
         ''
           set -euo pipefail
           fail() { echo "FAIL: $*" >&2; exit 1; }
+          ${mc.selfTest}
           pass() { echo "ok - $*"; }
           RESOLVE=${../dispatch/resolve.jq}
           HELPER=${../dispatch/auto-inputs.sh}
@@ -90,12 +92,11 @@
                 and (if ($rec.warning // null) != null and $c.request.model == "auto"
                      then $rec.warning | startswith("shmulcode: auto: ") else true end)
               ' >/dev/null || { echo "FAIL: $name: invariant violated: $rec" >&2; return 1; }
-              jq -en --argjson rec "$rec" --argjson want "$(jq -c '.expect' <<<"$c")" '
+              jq -en --argjson rec "$rec" --argjson want "$(jq -c '.expect' <<<"$c")" '${mc.jqDef}
                 if $want.ok == true
                 then $rec == $want.record
                 else ($rec.ok == false) and ($rec.code == $want.code)
-                     and ([$want.message_contains[] | select(($rec.message // "") | contains(.))]
-                          | length == ($want.message_contains | length))
+                     and msg_has_all($rec.message; $want.message_contains)
                 end
               ' >/dev/null || { echo "FAIL: $name: got $rec" >&2; return 1; }
               n=$((n + 1))
