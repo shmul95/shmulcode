@@ -13,7 +13,7 @@
 # no value ever crosses into the store or a derivation.
 { nixpkgs
 , supportedSystems ? [ "x86_64-linux" "aarch64-linux" ]
-, shmulcodePackages ? { }   # system -> packages attrset (for the admin command)
+, shmulcodePackages ? { }   # retained for call-site compatibility; the admin is no longer taken from it
 , packModules ? [ ]       # pack HM modules the flake composes (gsd, rea, shmulsidian); empty keeps standalone/checks factories working
 }:
 { config, lib, options, pkgs, ... }:
@@ -24,9 +24,17 @@ let
   cfg = config.programs.shmulcode;
   system = pkgs.stdenv.hostPlatform.system;
 
-  # The flake-built admin command for this system, if the factory supplied the
-  # packages. It cannot see consumer-baked paths — see `installAdminCommand`.
-  adminPackage = shmulcodePackages.${system}.shmulcode or null;
+  # The admin command is built by the same builder as the flake package, with
+  # the HM-merged provider table and the baked credential paths of enabled
+  # providers (keyFile, else envFile, else null = runtime default), so `models`
+  # and `resolve` agree with the launch. A provider that is not enabled has no entry.
+  adminCredentials = lib.mapAttrs (_: i: if i.keyFile != null then i.keyFile else i.envFile)
+    (lib.filterAttrs (id: _: registry ? ${id}) enabled);
+  adminPackage = import ./mk-admin.nix {
+    inherit pkgs;
+    providerTable = providerTableData;
+    credentials = adminCredentials;
+  };
 
   # Flake-pinned claude: the only unfree allowance, exactly as in modules/pkgs.nix.
   flakePkgs =
@@ -242,11 +250,11 @@ in
       type = lib.types.bool;
       default = true;
       description = ''
-        Install the `shmulcode` admin command (`init`/`doctor`/`list`) alongside
-        the launchers. It is the flake-built command, so it can see built-in
-        instances and runtime-resolved (XDG/HOME) env files — but NOT a
-        consumer's build-time baked paths. Use `SHMULCODE_DEBUG=1 <launcher>`
-        to inspect a baked instance's resolution.
+        Install the `shmulcode` admin command (`init`/`doctor`/`list`/`models`/`resolve`)
+        alongside the launchers. It is built from the same provider table and
+        baked credential paths as the launchers, so `models` and `resolve`
+        agree with the launch. `init`/`doctor` still cannot explain a baked
+        instance's env resolution; use `SHMULCODE_DEBUG=1 <launcher>` for that.
       '';
     };
 
@@ -485,7 +493,7 @@ in
     };
 
     home.packages = builtins.attrValues launchers
-      ++ lib.optional (cfg.installAdminCommand && adminPackage != null) adminPackage
+      ++ lib.optional cfg.installAdminCommand adminPackage
       ++ lib.optionals cfg.usage.enable [ usagePkgs.refresh usagePkgs.statusline ];
 
     assertions = [
