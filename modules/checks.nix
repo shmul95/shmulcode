@@ -108,6 +108,7 @@
       # Success canary: one baked instance plus one renamed, runtime-resolution
       # instance (the latter exercises envName in the XDG/HOME path and the hint).
       hmGood = mkHome [{
+        programs.shmulcode.claudeCodePackage = hmStub;  # never fetch the real unfree claude-code (Phase 20 Pitfall 1)
         programs.shmulcode.providers = {
           xiaomi = {
             enable = true;
@@ -261,6 +262,23 @@
         programs.shmulcode.providers.zia = { enable = true; package = hmStub; };
       }];
 
+      # ---- Phase 20 D-14: single owner of bin/claude ----
+      # Each negative has a positive twin from the same fixture shape (Pitfall 6).
+      hmClaudeOwner = extra: mkHome [ ({ programs.shmulcode.claudeCodePackage = hmStub; } // extra) ];
+      hmCcDefault = hmClaudeOwner { programs.claude-code.enable = true; };
+      hmCcNull = hmClaudeOwner { programs.claude-code = { enable = true; package = null; }; };
+      hmShimText = { programs.shmulcode.claudeCodePackage = hmStub; home.file.".local/bin/claude".text = "#!/bin/sh\n"; };
+      hmShim = mkHome [ hmShimText ];
+      hmShimTarget = mkHome [{
+        programs.shmulcode.claudeCodePackage = hmStub;
+        home.file.foo = { text = "x"; target = ".local/bin/claude"; };
+      }];
+      hmShimClaudeOff = mkHome [ (hmShimText // { programs.shmulcode.claude.enable = false; }) ];
+      hmShimDisabled = mkHome [{
+        programs.shmulcode.claudeCodePackage = hmStub;
+        home.file.".local/bin/claude" = { enable = false; text = "x"; };
+      }];
+
       # tryEval catches HM's assertion throw; use drvPath to force config + assertions.
       hmTry = x: (builtins.tryEval (builtins.deepSeq x x)).success;
       hmPackageNames = h: map (p: p.name) h.config.home.packages;
@@ -268,9 +286,11 @@
       hmResults = {
         goodActivates = hmTry hmGood.activationPackage.drvPath;
         goodPackages = hmPackageNames hmGood;
-        zeroHasNoLaunchers = !(builtins.any
-          (n: builtins.elem n (hmPackageNames hmZero))
-          [ "mimocode" "deepcode" "grokcode" "zcode" "grok" ]);
+        # D-22: with zero providers the only shmulcode-owned packages are the
+        # claude dispatcher, the admin command and the usage tools.
+        zeroHasNoLaunchers = builtins.all
+          (n: n == "claude" || n == "hm-session-vars.sh" || lib.hasPrefix "shmulcode" n)
+          (hmPackageNames hmZero);
         # HMOD-07 (the "built-ins are available" half): a config that enables
         # nothing must still SEE the three built-in instances as declared
         # options. Without this, an empty `instances` default would pass
@@ -297,6 +317,19 @@
         extraModelsClaudeFails = !(hmTry (hmExtra [ "claude-x" ]).activationPackage.drvPath);
         extraModelsOk = hmTry (hmExtra [ "glm-9" ]).activationPackage.drvPath;
         typoProviderFails = !(hmTry hmTypo.activationPackage.drvPath);
+        # Phase 20 (HOST-01, D-01/D-14/D-22). There is deliberately NO eval key
+        # for "claudeCodePackage never defaults from programs.claude-code.package"
+        # (D-08): that is guarded by a grep of lib/hm-module.nix instead.
+        claudeInstalled = builtins.length (builtins.filter (n: n == "claude") (hmPackageNames hmGood)) == 1;
+        engineNotInPackages =
+          let names = hmPackageNames hmGood;
+          in !(builtins.elem "shmulcode-anthropic" names) && names == lib.unique names;
+        claudeCodeOwnerFails = !(hmTry hmCcDefault.activationPackage.drvPath);
+        claudeCodeNullOk = hmTry hmCcNull.activationPackage.drvPath;
+        homeFileShimFails = !(hmTry hmShim.activationPackage.drvPath);
+        homeFileTargetShimFails = !(hmTry hmShimTarget.activationPackage.drvPath);
+        claudeDisabledShimOk = hmTry hmShimClaudeOff.activationPackage.drvPath;
+        shimDisabledEntryOk = hmTry hmShimDisabled.activationPackage.drvPath;
       };
     in
     {
@@ -891,7 +924,11 @@
               && r.extraModelsSonnetFails
               && r.extraModelsClaudeFails
               && r.extraModelsOk
-              && r.typoProviderFails;
+              && r.typoProviderFails
+              && r.claudeInstalled && r.engineNotInPackages
+              && r.claudeCodeOwnerFails && r.claudeCodeNullOk
+              && r.homeFileShimFails && r.homeFileTargetShimFails
+              && r.claudeDisabledShimOk && r.shimDisabledEntryOk;
           in
           if ok
           then pkgs.writeText "hm-module-results" (builtins.toJSON r)
@@ -902,6 +939,8 @@
         # the generated script, the baked branch has no fallback, and the
         # renamed instance kept the instance-name path/hint.
         hm-module-activation = pkgs.runCommand "hm-module-activation" {
+          ENGINE_XIAOMI = hmGood.config.programs.shmulcode.claude.engines.xiaomi;
+          DISPATCHER = hmGood.config.programs.shmulcode.claude.package;
           nativeBuildInputs = [ pkgs.coreutils pkgs.gnugrep ];
         } ''
           set -euo pipefail
@@ -910,8 +949,23 @@
           G=${hmGood.activationPackage}
 
           # Baked instance: path present, no runtime fallback branches.
-          W="$G/home-path/bin/mimocode"
-          test -x "$W" || fail "activation lacks home-path/bin/mimocode"
+          # D-22: bin/mimocode is now an ALIAS onto the dispatcher; the baked env
+          # path lives in the ENGINE (claude.engines.xiaomi), which is never in home.packages.
+          A="$G/home-path/bin/mimocode"
+          test -x "$A" || fail "activation lacks home-path/bin/mimocode"
+          grep -qF -- "--provider" "$A" || fail "mimocode is not an alias onto the dispatcher"
+          grep -qF "$DISPATCHER/bin/claude" "$A" || fail "alias does not exec the dispatcher by store path"
+          W="$ENGINE_XIAOMI/bin/mimocode"
+          test -x "$W" || fail "engine lacks bin/mimocode"
+
+          # Exactly one bin/claude and it is the dispatcher, bound to the stub.
+          test "$(ls "$G/home-path/bin" | grep -c "^claude$")" = 1 || fail "expected exactly one bin/claude in home-path"
+          grep -qF "claude_exe=${hmStub}" "$G/home-path/bin/claude" || fail "dispatcher does not bind the injected claude package"
+          if grep -qE "claude_exe=.*claude-code" "$G/home-path/bin/claude"; then fail "dispatcher binds the real claude-code"; fi
+          if test -e "$G/home-path/bin/shmulcode-anthropic"; then fail "engine leaked into home.packages"; fi
+          for p in "$G/home-path/bin/claude" "$A" "$W"; do
+            if grep -qE 'sk-[A-Za-z0-9]{8,}' "$p"; then fail "credential-looking value in $p"; fi
+          done
           grep -qE 'exec /nix/store/[^ "]+/bin/claude' "$W" || fail "wrapper does not exec an absolute claude path"
           if grep -qE 'exec /nix/store/[^ "]+claude-code[^ "]*/bin/claude' "$W"; then
             fail "wrapper execs the real claude-code package, not the stub"
@@ -925,7 +979,6 @@
           R="$G/home-path/bin/grok"
           test -x "$R" || fail "activation lacks the renamed home-path/bin/grok"
           if test -e "$G/home-path/bin/grokcode"; then fail "rename left a grokcode binary"; fi
-          if test -e "$G/home-path/bin/claude"; then fail "bare claude was installed into home.packages"; fi
           grep -qF 'XDG_CONFIG_HOME' "$R" || fail "positive control: runtime wrapper lacks XDG branch"
           grep -qF '.config/grokcode/env' "$R" || fail "renamed wrapper path segment is not the instance name"
           grep -qF 'shmulcode init grokcode' "$R" || fail "renamed wrapper init hint is not the instance name"
