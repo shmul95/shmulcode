@@ -78,6 +78,7 @@ run_mutant m12 "subcommand detected on any positional (CR-01)" '.#checks.x86_64-
 run_mutant m13 "fail-open drops overlay exports (CR-02)" '.#checks.x86_64-linux.exact-env' lib/exact-env.nix 's/export "\$1"/: "\$1"/'
 run_mutant m14 "SHMULCODE_ENV_FILE routing rule disabled (CR-03)" '.#checks.x86_64-linux.dispatcher-routed' lib/mk-dispatcher.nix 's/if \[ -n "\x27\x27\$\{SHMULCODE_ENV_FILE:-\}" \] && \[ "\$native" != "true" \]; then/if false; then/'
 run_mutant m15 "bundled short flags not expanded (WR-01)" '.#checks.x86_64-linux.session-core' dispatch/session.sh 's/if \[\[ "\$t" == -\[!-\]\* \]\]; then/if false; then/'
+run_mutant m16 "existing record overwritten (WR-02)" '.#checks.x86_64-linux.session-core' dispatch/session.sh 's/ln "\$tmp"/mv -f "\$tmp"/; s/\[\[ ! -e "\$d\/\$id\.json" \]\] \|\| return 0/:/'
 }
 
 phase=collect

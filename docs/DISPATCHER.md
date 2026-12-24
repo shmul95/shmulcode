@@ -135,7 +135,15 @@ Only ids and a timestamp: no paths, prompts or secrets. The file is mode 600
 in a mode 700 directory and is written atomically. A failure (no `HOME`,
 read-only filesystem, no uuid tool) skips recording silently and never blocks
 the launch. If the caller passed `--session-id X`, X is recorded and nothing is
-injected twice. Forks get their own record.
+injected twice. Forks get their own record. An existing record is never
+replaced: a `--session-id X` that is already recorded keeps its original
+provider (claude rejects a duplicate id anyway).
+
+Records are written before exec, so a launch that then fails (engine exit 78,
+a claude argument error) leaves an orphan record for a session that never
+existed. An orphan is harmless: it holds only ids and a timestamp, its uuid is
+never reused, and the guard only reads records for ids it is asked about.
+Orphans can be deleted at any time.
 
 Lookup on `-r <uuid>` / `--resume <uuid>` uses that id. `-c` / `--continue`
 uses the newest `<uuid>.jsonl` (by mtime) in Claude Code's project directory

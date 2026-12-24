@@ -40,10 +40,14 @@ shmulcode_session_new_id() {
 }
 
 # shmulcode_session_write <uuid> <provider> <model>   (always rc 0)
+# Never replaces an existing record (WR-02): a caller-supplied --session-id
+# that is already recorded keeps its original provider. The hard link is an
+# atomic no-clobber publish (EEXIST when the record exists).
 shmulcode_session_write() {
 	local id="${1:-}" provider="${2:-}" model="${3:-}" d ts tmp
 	[[ "$id" =~ $shmulcode_session_uuid_re ]] || return 0
 	d="$(shmulcode_session_dir)" || return 0
+	[[ ! -e "$d/$id.json" ]] || return 0
 	ts="$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)" || return 0
 	tmp="$d/.$id.$$.tmp"
 	(
@@ -51,8 +55,9 @@ shmulcode_session_write() {
 		mkdir -p "$d" &&
 			jq -n --arg p "$provider" --arg m "$model" --arg s "$ts" \
 				'{v:1,provider:$p,model:(if $m=="" then null else $m end),started:$s}' > "$tmp" &&
-			mv -f "$tmp" "$d/$id.json"
-	) > /dev/null 2>&1 || rm -f "$tmp" > /dev/null 2>&1 || true
+			ln "$tmp" "$d/$id.json"
+	) > /dev/null 2>&1 || true
+	rm -f "$tmp" > /dev/null 2>&1 || true
 	return 0
 }
 

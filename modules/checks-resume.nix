@@ -80,6 +80,12 @@
           [ "$(ls -A "$d" | wc -l)" = 1 ] || fail "tmp file left behind"
           shmulcode_session_write "$U2" anthropic ""
           [ "$(jq -r '.model' "$d/$U2.json")" = null ] || fail "empty model must be null"
+          # WR-02: an existing record is never replaced (caller-supplied id reuse)
+          shmulcode_session_write "$U1" deepseek deepseek-flash
+          [ "$(jq -r '.provider' "$f")" = zai ] || fail "existing record was overwritten"
+          [ "$(jq -r '.model' "$f")" = glm-5.4 ] || fail "existing record model was overwritten"
+          [ "$(ls -A "$d" | wc -l)" = 2 ] || fail "tmp file left behind after a refused write"
+          [ "$(stat -c %a "$f")" = 600 ] || fail "record mode changed"
           if grep -rq RESUME-CANARY "$XDG_STATE_HOME"; then fail "canary reached a record"; fi
           echo "ok - write"
 
