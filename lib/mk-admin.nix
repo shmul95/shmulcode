@@ -329,9 +329,14 @@ let
         }
 
         cmd_models() {
+          local tok
+          # D-12: pre-scan so a bad token before --json still gets a JSON record.
+          for tok in "$@"; do
+            if [ "$tok" = --json ]; then json_mode=1; fi
+          done
           for tok in "$@"; do
             case "$tok" in
-              --json) json_mode=1 ;;
+              --json) ;;
               *) cli_fail 64 "shmulcode: models: unexpected argument '$tok'" ;;
             esac
           done

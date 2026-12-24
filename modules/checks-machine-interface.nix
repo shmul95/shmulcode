@@ -139,6 +139,16 @@
           run models --bogus
           [ "$rc" -eq 64 ] || fail "models --bogus must exit 64 (got $rc)"
           one_line "$work/e" || fail "models --bogus: one stderr line"
+          # D-12: the JSON error record appears whether --json comes before or after the bad token.
+          for order in before after; do
+            if [ "$order" = before ]; then run models bogus --json; else run models --json bogus; fi
+            [ "$rc" -eq 64 ] || fail "models bogus ($order --json) must exit 64 (got $rc)"
+            [ "$(wc -l <"$work/o")" -eq 1 ] || fail "models bogus ($order --json): stdout must be one record"
+            jq -e '.v == 1 and .ok == false and .code == 64 and (keys_unsorted == ["v","ok","code","message"])' "$work/o" >/dev/null \
+              || fail "models bogus ($order --json): record $(cat "$work/o")"
+            one_line "$work/e" || fail "models bogus ($order --json): one stderr line"
+            [ "$(cat "$work/e")" = "$(jq -r '.message' "$work/o")" ] || fail "models bogus ($order --json): stderr != record message"
+          done
           # listing-builder edge cases (override table)
           jq -e '
             (.models[] | select(.id == "glm-9.9" and .provider == "zai") | .tiers == ["opus"] and .default == true)
