@@ -39,9 +39,24 @@ in
   mkInstanceLaunchers = mkInstanceLaunchersWith defaultRegistry;
 
   # provider id -> engine drv
+  #
+  # WR-05 / D-31: `--model auto` treats a provider as configured when
+  # `<cfgdir>/<registry command>/env` exists (lib/cred-pairs.nix), while the
+  # engine reads `<cfgdir>/<envName or name>/env`. They must be the same name,
+  # or auto would pick a provider whose engine then exits 78 (or skip one that
+  # is configured). Enforced here, on the dispatcher's engine path only: a
+  # standalone launcher (mkInstanceLaunchersWith) may use any name.
   mkEngines = registry: instances: pkgs: claudePackage:
     let launchers = mkInstanceLaunchersWith registry instances pkgs claudePackage;
-    in lib.mapAttrs' (n: d: lib.nameValuePair d.provider launchers.${n})
+    in lib.mapAttrs'
+      (n: d:
+        let
+          envName = d.envName or d.name;
+          command = registry.${d.provider}.command or null;
+        in
+        assert lib.assertMsg (envName == command)
+          "mk-instance-launchers: engine '${n}' resolves env name '${envName}', but provider '${d.provider}' registry command is '${toString command}'; they must match (WR-05)";
+        lib.nameValuePair d.provider launchers.${n})
       (lib.filterAttrs (_: d: d ? provider) instances);
 
   mkNativeEngine = pkgs: claudePackage: mkLauncher {

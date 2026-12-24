@@ -82,6 +82,13 @@
         && zaiEnv.CLAUDE_CODE_SUBAGENT_MODEL == "glm-5.3-flash"
         && zaiOvr.CLAUDE_CODE_SUBAGENT_MODEL == "ovr-sub";
       routing = lib.concatMapStringsSep " " (v: "${v}=1") useVars;
+      # WR-05: forcing the engine names forces the name rule (eval-only).
+      tryNames = i: builtins.tryEval
+        (builtins.deepSeq (builtins.attrNames (ml.mkEngines reg i pkgs stubEnv)) true);
+      engineNameDriftRejected =
+        !(tryNames { zx = inst.zcode // { name = "zx"; }; }).success
+        && !(tryNames { zcode = inst.zcode // { envName = "zx"; }; }).success;
+      engineNamesAccepted = (tryNames inst).success;
     in
     assert lib.assertMsg tierCases "engine-env tierEnv fallback cases failed";
     assert lib.assertMsg realCases "engine-env real zai registry cases failed";
@@ -181,6 +188,14 @@
           g=${(ml.mkInstanceLaunchers inst pkgs stubEnv).grokcode}/bin/grokcode
           if grep -E "^ *export .?(ANTHROPIC_DEFAULT_|CLAUDE_CODE_SUBAGENT_MODEL)" "$g" >/dev/null; then fail "grokcode carries engine env"; fi
           pass "grokcode untouched"
+          # WR-05: an engine whose env name drifts from the registry command
+          # must be rejected (auto would test a different env file than the
+          # engine reads); the real instances must be accepted.
+          [ ${if engineNameDriftRejected then "1" else "0"} = 1 ] \
+            || fail "engine env name drifting from the registry command was not rejected"
+          [ ${if engineNamesAccepted then "1" else "0"} = 1 ] \
+            || fail "real instances rejected by the engine name rule"
+          pass "engine env name matches registry command"
           touch $out
         '';
     };

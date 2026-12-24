@@ -94,6 +94,7 @@ run_mutant m14 "SHMULCODE_ENV_FILE routing rule disabled (CR-03)" ".#checks.$sys
 run_mutant m15 "bundled short flags not expanded (WR-01)" ".#checks.$sys.session-core" dispatch/session.sh 's/if \[\[ "\$t" == -\[!-\]\* \]\]; then/if false; then/'
 run_mutant m16 "existing record overwritten (WR-02)" ".#checks.$sys.session-core" dispatch/session.sh 's/ln "\$tmp"/mv -f "\$tmp"/; s/\[\[ ! -e "\$d\/\$id\.json" \]\] \|\| return 0/:/'
 run_mutant m17 "relative XDG_STATE_HOME accepted (WR-03)" ".#checks.$sys.session-core" dispatch/session.sh 's/\[\[ "\$\{XDG_STATE_HOME:-\}" == \/\* \]\]/[[ -n "\${XDG_STATE_HOME:-}" ]]/'
+run_mutant m18 "engine env name drift accepted (WR-05)" ".#checks.$sys.engines-env" lib/mk-instance-launchers.nix 's/assert lib\.assertMsg \(envName == command\)/assert lib.assertMsg true/'
 }
 
 phase=collect
